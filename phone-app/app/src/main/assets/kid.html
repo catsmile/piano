@@ -446,6 +446,7 @@ function guitarSampleOn(note, vel, t, voice){
   shaper.curve = guitarDistortionCurve();
   shaper.oversample = '4x';
   const post = actx.createGain(); post.gain.value = 0.34;
+  src.connect(drive); drive.connect(shaper); shaper.connect(post);
   // авто-wah: резонансный bandpass, «квакает» от атаки вверх и обратно
   const wah = actx.createBiquadFilter();
   wah.type = 'bandpass'; wah.Q.value = 4.2;
