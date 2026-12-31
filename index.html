@@ -37,7 +37,10 @@
   .pill{
     display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;
     background:var(--card);border:1px solid var(--line);font-size:13px;white-space:nowrap;
+    font-family:inherit;color:var(--text);cursor:pointer;text-align:left;
   }
+  .pill:hover:not(.ok){border-color:rgba(255,255,255,.28)}
+  .pill.ok{cursor:default}
   .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 3px rgba(136,145,163,.15)}
   .pill.ok .dot{background:var(--teal);box-shadow:0 0 0 3px rgba(53,208,186,.18),0 0 12px var(--teal)}
   .pill.err .dot{background:var(--red);box-shadow:0 0 0 3px rgba(255,93,108,.18)}
@@ -45,6 +48,12 @@
   .pill select{background:transparent;border:0;outline:0;max-width:190px;font-size:13px}
   .pill select option{background:#171c28}
   .ctrl{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
+  .hint{
+    display:none;margin:-6px 0 14px;padding:9px 13px;border-radius:12px;font-size:12.5px;line-height:1.45;
+    background:rgba(255,180,84,.08);border:1px solid rgba(255,180,84,.32);color:#ffe3b8;
+  }
+  .hint.show{display:block}
+  .hint div+div{margin-top:3px}
   .ctrl select,.ctrl input[type=range]{accent-color:var(--teal)}
   .ctrl select{
     background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px;
@@ -143,7 +152,7 @@
         <div class="sub">Web MIDI · Web Audio · без установки</div>
       </div>
     </div>
-    <div class="pill" id="midiPill"><span class="dot"></span><span id="midiLabel">Ищу MIDI-устройство…</span></div>
+    <button type="button" class="pill" id="midiPill" title="Нажми, чтобы подключить/переподключить MIDI"><span class="dot"></span><span id="midiLabel">Ищу MIDI-устройство…</span></button>
     <label class="ctrl">Тембр
       <select id="timbre">
         <option value="ep">Электро-пиано</option>
@@ -154,6 +163,7 @@
     </label>
     <label class="ctrl">Громкость <input type="range" id="volume" min="0" max="100" value="72"></label>
   </header>
+  <div class="hint" id="webHint"></div>
 
   <main>
     <section class="card">
@@ -249,7 +259,20 @@ function ensureAudio(){
     comp.threshold.value = -14; comp.knee.value = 22; comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.22;
     master.connect(comp); comp.connect(ctx.destination);
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  if (ctx.state === 'suspended'){ try { ctx.resume().then(updateWebHint, ()=>{}); } catch(e){} }
+  try { updateWebHint(); } catch(e){}
+}
+function updateWebHint(){
+  const hint = $('webHint'); if (!hint) return;
+  const lines = [];
+  const running = ctx && ctx.state === 'running';
+  if (!running) lines.push('🔊 <b>Звук:</b> нажми в любом месте страницы или по клавише — браузер включит звук.');
+  const pill = $('midiPill');
+  if (!(pill && pill.classList.contains('ok'))){
+    lines.push('🎹 <b>Клавиатура:</b> нажми на статус MIDI справа вверху и разреши доступ к MIDI-устройствам (Chrome/Edge, <code>http://127.0.0.1:8907</code>). Можно играть и мышью/с клавиш ПК.');
+  }
+  if (lines.length){ hint.innerHTML = lines.map(t => `<div>${t}</div>`).join(''); hint.classList.add('show'); }
+  else { hint.innerHTML = ''; hint.classList.remove('show'); }
 }
 function volGain(v){ return Math.pow(v, 1.7) * 0.9; }
 
@@ -457,42 +480,58 @@ function releaseScheduled(){
 }
 
 /* --- MIDI --- */
-let midiAccess = null, activeInput = null;
+let midiAccess = null, activeInput = null, boundInputs = [], midiRequesting = false;
 const ccRows = new Map();
 
 function setMidiPill(cls, text){
   const pill = $('midiPill');
   pill.className = 'pill ' + (cls || '');
   $('midiLabel').textContent = text;
+  try { updateWebHint(); } catch(e){}
 }
 
 function midiInit(){
+  if (midiRequesting) return;
   if (!navigator.requestMIDIAccess){
     setMidiPill('err', 'Web MIDI не поддерживается — играйте мышью/клавишами');
     return;
   }
+  midiRequesting = true;
   navigator.requestMIDIAccess({ sysex: false }).then(access => {
+    midiRequesting = false;
     midiAccess = access;
     bindInputs();
     midiAccess.onstatechange = bindInputs;
   }).catch(err => {
-    setMidiPill('err', 'Нет доступа к MIDI (' + (err && err.name || 'ошибка') + ') — мышью/клавишами можно играть');
+    midiRequesting = false;
+    const name = (err && err.name) || 'ошибка';
+    if (name === 'NotAllowedError' || name === 'SecurityError'){
+      setMidiPill('err', 'MIDI запрещён — нажми и разреши доступ');
+    } else {
+      setMidiPill('err', 'Нет доступа к MIDI (' + name + ') — играйте мышью/клавишами');
+    }
   });
 }
 
 function bindInputs(){
   if (!midiAccess) return;
   const inputs = [...midiAccess.inputs.values()];
-  const pref = inputs.find(i => /smk/i.test(i.name || '')) || inputs.find(i => i.state === 'connected') || inputs[0] || null;
-  if (activeInput !== pref){
-    if (activeInput) activeInput.onmidimessage = null;
-    activeInput = pref;
-    if (activeInput){
-      activeInput.onmidimessage = onMidiMessage;
-      setMidiPill('ok', 'MIDI: ' + (activeInput.name || 'устройство'));
-    } else {
-      setMidiPill('warn', 'MIDI: устройство не найдено');
-    }
+  const connected = inputs.filter(i => i.state !== 'disconnected');
+  // Слушаем все входы SMK/M-VAVE: клавиши, пэды и контроллеры могут приходить на разные USB-MIDI порты
+  const matching = connected.filter(i => /smk|m-vave|piano ?lab/i.test(i.name || ''));
+  const targets = matching.length ? matching : connected.slice(0, 1);
+  for (const old of boundInputs) if (!targets.includes(old)) old.onmidimessage = null;
+  boundInputs = [];
+  for (const inp of targets){
+    inp.onmidimessage = onMidiMessage;
+    boundInputs.push(inp);
+  }
+  activeInput = boundInputs[0] || null;
+  if (boundInputs.length){
+    const label = activeInput.name || 'устройство';
+    setMidiPill('ok', 'MIDI: ' + (boundInputs.length > 1 ? label + ' +' + (boundInputs.length - 1) : label));
+  } else {
+    setMidiPill('warn', 'MIDI: устройство не найдено');
   }
 }
 
@@ -853,16 +892,33 @@ document.addEventListener('visibilitychange', () => {
   allNotesOff();
 });
 $('clearLog').addEventListener('click', () => { $('log').innerHTML = ''; });
+$('midiPill').addEventListener('click', () => {
+  if (midiAccess && $('midiPill').classList.contains('ok')) return;
+  midiAccess = null;
+  midiInit();
+});
+// любой жест пользователя (клик, тап, клавиша) разблокирует звук в браузере
+const unlockAudio = () => {
+  try {
+    ensureAudio();
+    if (ctx && ctx.state === 'suspended') ctx.resume().then(updateWebHint, () => {});
+    updateWebHint();
+  } catch(e){}
+};
+window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+window.addEventListener('keydown', unlockAudio, { capture: true });
+window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
 
 midiInit();
 updateTransport();
+updateWebHint();
 
 // экспортируем немного для отладки/тестов
 window.__pianoLab = {
   noteOn: (n, v = 100) => userNoteOn(n, v),
   noteOff: n => userNoteOff(n),
   midi: (data) => onMidiMessage({ data }),
-  state: () => ({ hasMidi: !!midiAccess, input: activeInput && activeInput.name, ctx: ctx && ctx.state, voices: voices.size, recording, recEvents: recEvents.length }),
+  state: () => ({ hasMidi: !!midiAccess, input: activeInput && activeInput.name, inputs: boundInputs.length, ctx: ctx && ctx.state, voices: voices.size, recording, recEvents: recEvents.length }),
 };
 })();
 </script>
