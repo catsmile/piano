@@ -215,6 +215,7 @@
 </div>
 
 <script src="piano_samples.js"></script>
+<script src="guitar_samples.js"></script>
 <script>
 (() => {
 'use strict';
@@ -335,6 +336,7 @@ function ensureAudio(){
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     try { initPianoSamples(); } catch(e){}
+    try { initGuitarSamples(); } catch(e){}
   }
   if (actx.state === 'suspended') actx.resume();
   return actx;
@@ -386,6 +388,88 @@ function initPianoSamples(){
   })();
   return pianoLoadPromise;
 }
+/* Гитара: настоящие сэмплы открытых струн (E2 A2 D3 G3 B3 E4), через перегруз в Web Audio */
+const guitarBuffers = {};
+let guitarLoadPromise = null;
+function initGuitarSamples(){
+  if (guitarLoadPromise) return guitarLoadPromise;
+  const srcMap = window.GUITAR_SAMPLES && window.GUITAR_SAMPLES.samples;
+  if (!srcMap) return Promise.resolve();
+  guitarLoadPromise = (async () => {
+    for (const k of Object.keys(srcMap)){
+      try {
+        const entry = srcMap[k];
+        const ab = dataUriToArrayBuffer(entry.data);
+        const buf = await decodeAudioBuf(ab);
+        guitarBuffers[+k] = { buf, f0: entry.f0 || 0 };
+      } catch(e){}
+      await new Promise(r => setTimeout(r, 0));
+    }
+  })();
+  return guitarLoadPromise;
+}
+function guitarSampleOn(note, vel, t, voice){
+  const keys = Object.keys(guitarBuffers);
+  if (!keys.length) return false;
+  let anchor = null, best = 999;
+  for (const k of keys){
+    const a = +k, d = Math.abs(a - note);
+    if (d < best){ best = d; anchor = a; }
+  }
+  const ent = guitarBuffers[anchor];
+  if (!ent || !ent.buf) return false;
+  const buf = ent.buf;
+  const src = actx.createBufferSource();
+  src.buffer = buf;
+  const anchorFreq = 440 * Math.pow(2, (anchor - 69) / 12);
+  const sampleF0 = ent.f0 || anchorFreq;
+  const rate = Math.pow(2, (note - anchor) / 12) * (anchorFreq / sampleF0);
+  src.playbackRate.value = rate;
+  // бесшовный луп: целое число периодов струны в середине сэмпла (держит звук, пока нажата клавиша)
+  const sr = buf.sampleRate;
+  const period = sr / sampleF0;
+  const loopStart = Math.round(Math.min(buf.length * 0.42, 0.22 * sr));
+  const cycles = Math.max(4, Math.round(0.3 * sr / period));
+  const loopEnd = Math.min(buf.length - 128, loopStart + cycles * period);
+  if (loopEnd > loopStart + period){
+    src.loop = true;
+    src.loopStart = loopStart / sr;
+    src.loopEnd = loopEnd / sr;
+  }
+  const v = clamp(vel / 127, 0.05, 1);
+  // усилитель с перегрузом: preGain (драйв) → WaveShaper → кабинет → amp
+  const pre = actx.createGain();
+  pre.gain.value = 1.5 + 2.6 * v;
+  const shaper = actx.createWaveShaper();
+  shaper.curve = guitarDistortionCurve();
+  shaper.oversample = '4x';
+  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90; hp.Q.value = 0.7;
+  const body = actx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 1450; body.Q.value = 1.1; body.gain.value = 4.5;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600; lp.Q.value = 0.9;
+  const amp = actx.createGain();
+  const peak = 0.16 + 0.78 * Math.pow(v, 1.2);
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.linearRampToValueAtTime(peak, t + 0.004);
+  amp.gain.exponentialRampToValueAtTime(peak * 0.8, t + 0.25);
+  amp.gain.exponentialRampToValueAtTime(peak * 0.62, t + 1.5);
+  src.connect(pre); pre.connect(shaper); shaper.connect(hp); hp.connect(body); body.connect(lp); lp.connect(amp); amp.connect(master);
+  src.start(t);
+  // лёгкое вибрато (модуляция скорости)
+  try {
+    const lfo = actx.createOscillator(), lg = actx.createGain();
+    lfo.type = 'sine'; lfo.frequency.value = 5.2; lg.gain.value = rate * 0.0035;
+    lfo.connect(lg); lg.connect(src.playbackRate);
+    lfo.start(t);
+    voice.oscs.push(lfo);
+  } catch(e){}
+  voice.timbre = 'guitar';
+  voice.amp = amp;
+  voice.sources = [src];
+  voice.rel = 0.14;
+  keyVoices.set(note, voice);
+  return true;
+}
+
 function pianoSampleOn(note, vel, t){
   const keys = Object.keys(pianoBuffers);
   if (!keys.length) return false;
@@ -640,6 +724,8 @@ function keyVoiceOn(note, vel){
     voice.amp = amp;
     voice.rel = 0.26;
   } else if (timbre === 'guitar'){
+    // Сначала настоящий сэмпл струны через перегруз; синтез ниже — только фолбэк, пока сэмплы декодируются
+    if (guitarSampleOn(note, vel, t, voice)) return;
     // ЭЛЕКТРОГИТАРА С ПЕРЕГРУЗОМ: расстроенные струны → overdrive (WaveShaper) → кабинет → усилитель
     const v = clamp(vel / 127, 0.05, 1);
     const pre = actx.createGain();
@@ -791,7 +877,7 @@ function keyVoiceOff(note, fast = false){
   const v = keyVoices.get(note);
   if (!v) return;
   keyVoices.delete(note);
-  if (!fast && sustainPedal && v.timbre === 'piano'){
+  if (!fast && sustainPedal && (v.timbre === 'piano' || v.timbre === 'guitar')){
     // педаль сустейна: держим звук до отпускания педали
     sustainedVoices.add(v);
     return;
