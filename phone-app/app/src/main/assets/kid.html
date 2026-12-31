@@ -104,13 +104,14 @@
   .tr-label{font-size:10.5px;color:var(--muted);font-weight:700;letter-spacing:.04em;flex:none;margin-right:1px}
   .tbn{
     flex:1;border:1.5px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;
-    padding:7px 4px;font-size:11.5px;font-weight:800;cursor:pointer;white-space:nowrap;touch-action:manipulation;
-    transition:border-color .1s, background .1s, color .1s;
+    padding:7px 2px;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap;touch-action:manipulation;
+    transition:border-color .1s, background .1s, color .1s;min-width:0;
   }
   .tbn.on{color:#fff;border-color:var(--tc,var(--teal));background:rgba(255,255,255,.08);box-shadow:0 0 14px -4px var(--tc,var(--teal))}
   .tbn[data-timbre="piano"].on{color:#c6fff6;border-color:rgba(45,212,191,.7);background:rgba(45,212,191,.16)}
   .tbn[data-timbre="organ"].on{color:#ffe9b5;border-color:rgba(251,191,36,.7);background:rgba(251,191,36,.14)}
   .tbn[data-timbre="synthpop"].on{color:#ecdfff;border-color:rgba(167,139,250,.75);background:rgba(167,139,250,.18)}
+  .tbn[data-timbre="guitar"].on{color:#ffd9c7;border-color:rgba(255,120,73,.8);background:rgba(255,120,73,.18)}
 
   /* piano */
   .piano-wrap{border-radius:15px;background:#07090d;border:1px solid var(--line);padding:5px;box-shadow:inset 0 0 28px rgba(0,0,0,.6)}
@@ -191,6 +192,7 @@
     <button class="tbn" data-timbre="piano">🎹 Пианино</button>
     <button class="tbn" data-timbre="organ">🎼 Орган</button>
     <button class="tbn" data-timbre="synthpop">⚡ Синтпоп</button>
+    <button class="tbn" data-timbre="guitar" title="Электрогитара с перегрузом">🎸 Гитара</button>
   </div>
 
   <div class="piano-wrap"><div class="piano" id="piano"></div></div>
@@ -265,6 +267,7 @@ const TIMBRE_META = {
   piano:    {name:'Пианино'},
   organ:    {name:'Орган'},
   synthpop: {name:'Синтпоп'},
+  guitar:   {name:'Электрогитара с перегрузом'},
 };
 const STORAGE_KEY = 'pianolab_kid_v1';
 function loadState(){
@@ -428,6 +431,17 @@ function noiseSrc(when, dur){
   s.buffer = noiseBuf; s.loop = true;
   s.start(when); s.stop(when + dur + 0.03);
   return s;
+}
+let guitarCurve = null;
+function guitarDistortionCurve(){
+  if (guitarCurve) return guitarCurve;
+  const n = 4096, curve = new Float32Array(n), k = 16, norm = Math.tanh(k);
+  for (let i = 0; i < n; i++){
+    const x = i * 2 / (n - 1) - 1;
+    curve[i] = Math.tanh(k * x) / norm;
+  }
+  guitarCurve = curve;
+  return curve;
 }
 
 /* ---- барабаны ---- */
@@ -625,6 +639,58 @@ function keyVoiceOn(note, vel){
     }
     voice.amp = amp;
     voice.rel = 0.26;
+  } else if (timbre === 'guitar'){
+    // ЭЛЕКТРОГИТАРА С ПЕРЕГРУЗОМ: расстроенные струны → overdrive (WaveShaper) → кабинет → усилитель
+    const v = clamp(vel / 127, 0.05, 1);
+    const pre = actx.createGain();
+    pre.gain.value = 0.55 + 0.5 * v;
+    const shaper = actx.createWaveShaper();
+    shaper.curve = guitarDistortionCurve();
+    shaper.oversample = '4x';
+    const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 95; hp.Q.value = 0.7;
+    const body = actx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 1450; body.Q.value = 1.1; body.gain.value = 4.5;
+    const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3400; lp.Q.value = 0.9;
+    const amp = actx.createGain();
+    const peak = 0.16 + 0.72 * Math.pow(v, 1.25);
+    amp.gain.setValueAtTime(0.0001, t);
+    amp.gain.linearRampToValueAtTime(peak, t + 0.004);
+    amp.gain.exponentialRampToValueAtTime(peak * 0.74, t + 0.22);
+    amp.gain.exponentialRampToValueAtTime(peak * 0.5, t + 1.6);
+    // струны: две пилы врозь + квадрат-суб + треугольник-яркость
+    const strings = [
+      { type:'sawtooth', ratio:1, detune:-5, gain:0.55 },
+      { type:'sawtooth', ratio:1, detune: 6, gain:0.5 },
+      { type:'square',   ratio:0.5, detune:0, gain:0.22 },
+      { type:'triangle', ratio:2, detune:2, gain:0.12 },
+    ];
+    const mainOscs = [];
+    for (const s of strings){
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = s.type; o.frequency.value = f * s.ratio; o.detune.value = s.detune;
+      g.gain.value = s.gain;
+      o.connect(g); g.connect(pre);
+      o.start(t);
+      voice.oscs.push(o);
+      if (mainOscs.length < 2) mainOscs.push(o);
+    }
+    // вибрато: LFO 5.5 Гц → ±7 центов на основных струнах
+    try {
+      const lfo = actx.createOscillator(), lfoGain = actx.createGain();
+      lfo.type = 'sine'; lfo.frequency.value = 5.5; lfoGain.gain.value = 7;
+      lfo.connect(lfoGain);
+      for (const o of mainOscs) lfoGain.connect(o.detune);
+      lfo.start(t);
+      voice.oscs.push(lfo);
+    } catch(e){}
+    // медиатор: короткий шумовой щипок
+    const pick = noiseSrc(t, 0.03), pbp = actx.createBiquadFilter(), pg = actx.createGain();
+    pbp.type = 'bandpass'; pbp.frequency.value = 2300; pbp.Q.value = 1.1;
+    pg.gain.setValueAtTime(0.14 * v, t);
+    pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.024);
+    pick.connect(pbp); pbp.connect(pg); pg.connect(master);
+    pre.connect(shaper); shaper.connect(hp); hp.connect(body); body.connect(lp); lp.connect(amp); amp.connect(master);
+    voice.amp = amp;
+    voice.rel = 0.16;
   } else {
     // ПИАНИНО: негармонические обертоны, две струны (биения), удар молоточка,
     // яркость от силы нажатия, двухступенчатое затухание и демпфер.
