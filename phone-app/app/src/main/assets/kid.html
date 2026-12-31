@@ -424,9 +424,9 @@ function guitarSampleOn(note, vel, t, voice){
   const anchorFreq = 440 * Math.pow(2, (anchor - 69) / 12);
   const sampleF0 = ent.f0 || anchorFreq;
   const rate = Math.pow(2, (note - anchor) / 12) * (anchorFreq / sampleF0);
-  // «бенд» в ноту: начинаем чуть ниже и подтягиваем за 60 мс
-  src.playbackRate.setValueAtTime(rate * 0.962, t);
-  src.playbackRate.exponentialRampToValueAtTime(rate, t + 0.06);
+  // чуть подтягиваем ноту в начало (как бенд струны) — мягко, без «вау»
+  src.playbackRate.setValueAtTime(rate * 0.972, t);
+  src.playbackRate.exponentialRampToValueAtTime(rate, t + 0.04);
   // бесшовный луп: целое число периодов струны в середине сэмпла (держит звук, пока нажата клавиша)
   const sr = buf.sampleRate;
   const period = sr / sampleF0;
@@ -439,69 +439,45 @@ function guitarSampleOn(note, vel, t, voice){
     src.loopEnd = loopEnd / sr;
   }
   const v = clamp(vel / 127, 0.05, 1);
-  // Хендрикс-цепочка: струна → Fuzz Face (драйв + асимм. фузз + октава) → wah-wah → кабинет Marshall → Uni-Vibe → усилитель
+  // Перегруз: струна → драйв → overdrive-WaveShaper → чистый подмес → кабинет → усилитель
   const drive = actx.createGain();
-  drive.gain.value = 4.2 + 5.5 * v;
+  drive.gain.value = 3.4 + 4.2 * v;            // громкость драйва зависит от силы нажатия
   const shaper = actx.createWaveShaper();
   shaper.curve = guitarDistortionCurve();
   shaper.oversample = '4x';
-  const post = actx.createGain(); post.gain.value = 0.34;
+  const post = actx.createGain(); post.gain.value = 0.42;
   src.connect(drive); drive.connect(shaper); shaper.connect(post);
-  // авто-wah: резонансный bandpass, «квакает» от атаки вверх и обратно
-  const wah = actx.createBiquadFilter();
-  wah.type = 'bandpass'; wah.Q.value = 4.2;
-  const wf0 = 420 + 260 * v;
-  wah.frequency.setValueAtTime(wf0, t);
-  wah.frequency.exponentialRampToValueAtTime(1900 + 700 * v, t + 0.16);
-  wah.frequency.exponentialRampToValueAtTime(700 + 150 * v, t + 0.55);
-  const wahWet = actx.createGain(); wahWet.gain.value = 1.0;
-  const wahDry = actx.createGain(); wahDry.gain.value = 0.35;
-  post.connect(wah); wah.connect(wahWet);
-  post.connect(wahDry);
-  const wahMix = actx.createGain();
-  wahWet.connect(wahMix); wahDry.connect(wahMix);
-  // кабинет: HP 95, низ-середина 850 Гц, верхняя середина 2.2 кГц, LP 4.2 кГц
+  // кабинет 4x12: срез низа, плотная середина, срез верха
   const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 95; hp.Q.value = 0.7;
-  const body = actx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 850; body.Q.value = 0.9; body.gain.value = 4;
-  const mid = actx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 2200; mid.Q.value = 1.1; mid.gain.value = 2.5;
-  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4200; lp.Q.value = 0.8;
-  wahMix.connect(hp); hp.connect(body); body.connect(mid); mid.connect(lp);
-  // Uni-Vibe: два allpass-фильтра, плавно качающихся от LFO 0.55 Гц
-  const ap1 = actx.createBiquadFilter(); ap1.type = 'allpass'; ap1.frequency.value = 720; ap1.Q.value = 1.2;
-  const ap2 = actx.createBiquadFilter(); ap2.type = 'allpass'; ap2.frequency.value = 1650; ap2.Q.value = 1.0;
-  lp.connect(ap1); ap1.connect(ap2);
-  const pWet = actx.createGain(); pWet.gain.value = 0.55;
-  const pDry = actx.createGain(); pDry.gain.value = 0.65;
-  ap2.connect(pWet); lp.connect(pDry);
-  const pMix = actx.createGain(); pWet.connect(pMix); pDry.connect(pMix);
-  try {
-    const vibe = actx.createOscillator(), vibeG = actx.createGain();
-    vibe.type = 'sine'; vibe.frequency.value = 0.55; vibeG.gain.value = 480;
-    vibe.connect(vibeG); vibeG.connect(ap1.frequency); vibeG.connect(ap2.frequency);
-    vibe.start(t);
-    voice.oscs.push(vibe);
-  } catch(e){}
-  // ламповый усилитель: атака, долгий сустейн, демпфер при отпускании
+  const body = actx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 180; body.Q.value = 0.8; body.gain.value = 3.5;
+  const mid = actx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 950; mid.Q.value = 1.0; mid.gain.value = 3.5;
+  const presence = actx.createBiquadFilter(); presence.type = 'peaking'; presence.frequency.value = 2600; presence.Q.value = 1.0; presence.gain.value = 2.0;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3900; lp.Q.value = 0.85;
+  post.connect(hp); hp.connect(body); body.connect(mid); mid.connect(presence); presence.connect(lp);
+  // немного чистого сигнала для читаемости атаки (как параллельный чистый канал усилителя)
+  const clean = actx.createGain(); clean.gain.value = 0.16;
+  src.connect(clean); clean.connect(hp);
+  // ламповый усилитель: быстрая атака, лёгкий спад и долгий сустейн
   const amp = actx.createGain();
-  const peak = 0.16 + 0.82 * Math.pow(v, 1.2);
+  const peak = 0.2 + 0.85 * Math.pow(v, 1.15);
   amp.gain.setValueAtTime(0.0001, t);
-  amp.gain.linearRampToValueAtTime(peak, t + 0.005);
-  amp.gain.exponentialRampToValueAtTime(peak * 0.86, t + 0.3);
-  amp.gain.exponentialRampToValueAtTime(peak * 0.68, t + 2.0);
-  pMix.connect(amp); amp.connect(master);
+  amp.gain.linearRampToValueAtTime(peak, t + 0.004);
+  amp.gain.exponentialRampToValueAtTime(peak * 0.86, t + 0.22);
+  amp.gain.exponentialRampToValueAtTime(peak * 0.74, t + 1.8);
+  lp.connect(amp); amp.connect(master);
   src.start(t);
-  // вибрато 5.7 Гц ±~20 центов с задержкой после атаки (как палец на ладу)
+  // лёгкое вибрато 5.8 Гц ±~9 центов с задержкой после атаки
   try {
     const lfo = actx.createOscillator(), lg = actx.createGain();
-    lfo.type = 'sine'; lfo.frequency.value = 5.7; lg.gain.value = rate * 0.012;
+    lfo.type = 'sine'; lfo.frequency.value = 5.8; lg.gain.value = rate * 0.005;
     lfo.connect(lg); lg.connect(src.playbackRate);
-    lfo.start(t + 0.09);
+    lfo.start(t + 0.12);
     voice.oscs.push(lfo);
   } catch(e){}
   voice.timbre = 'guitar';
   voice.amp = amp;
   voice.sources = [src];
-  voice.rel = 0.18;
+  voice.rel = 0.16;
   keyVoices.set(note, voice);
   return true;
 }
@@ -559,11 +535,10 @@ function guitarDistortionCurve(){
   let maxA = 1e-6;
   for (let i = 0; i < n; i++){
     const x = i * 2 / (n - 1) - 1;
-    // Fuzz Face: асимметричный мягкий клиппинг (даёт чётные гармоники)
-    // + октавная составляющая (Octavia: двухполупериодное выпрямление)
-    let y = Math.tanh(7 * (x + 0.14)) - Math.tanh(7 * 0.14);
-    y += 0.28 * (Math.abs(x) - 0.45);
-    y = Math.tanh(y * 1.35);
+    // Перегруз (overdrive): мягкий ламповый клиппинг с лёгкой асимметрией,
+    // без «фирменного» октавного фузза — плотный роковый кранч
+    let y = Math.tanh(4.6 * (x + 0.07)) - Math.tanh(4.6 * 0.07);
+    y = Math.tanh(y * 1.7);
     curve[i] = y;
     const a = Math.abs(y);
     if (a > maxA) maxA = a;
