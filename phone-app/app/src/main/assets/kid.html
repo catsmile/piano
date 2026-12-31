@@ -212,6 +212,7 @@
   </div>
 </div>
 
+<script src="piano_samples.js"></script>
 <script>
 (() => {
 'use strict';
@@ -330,9 +331,93 @@ function ensureAudio(){
     noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    try { initPianoSamples(); } catch(e){}
   }
   if (actx.state === 'suspended') actx.resume();
   return actx;
+}
+/* Сэмплы настоящего пианино (Salamander Grand Piano, CC-BY 3.0): 9 опорных нот C3..C5 */
+const pianoBuffers = {};
+let pianoLoadPromise = null;
+function dataUriToArrayBuffer(uri){
+  const i = uri.indexOf(',');
+  const bin = atob(uri.slice(i + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+  return bytes.buffer;
+}
+function decodeAudioBuf(buf){
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const ok = b => { if (!done){ done = true; resolve(b); } };
+    const fail = e => { if (!done){ done = true; reject(e); } };
+    try {
+      const p = actx.decodeAudioData(buf, ok, fail);
+      if (p && p.then) p.then(ok, fail);
+    } catch(e){ fail(e); }
+  });
+}
+function trimPianoBuffer(buf, maxSec){
+  const n = Math.min(buf.length, Math.floor(buf.sampleRate * maxSec));
+  if (n >= buf.length) return buf;
+  const out = actx.createBuffer(buf.numberOfChannels, n, buf.sampleRate);
+  for (let ch = 0; ch < buf.numberOfChannels; ch++){
+    out.getChannelData(ch).set(buf.getChannelData(ch).subarray(0, n));
+  }
+  return out;
+}
+function initPianoSamples(){
+  if (pianoLoadPromise) return pianoLoadPromise;
+  const srcMap = window.PIANO_SAMPLES && window.PIANO_SAMPLES.samples;
+  if (!srcMap) return Promise.resolve();
+  const jobs = [];
+  for (const k of Object.keys(srcMap)){
+    try {
+      const ab = dataUriToArrayBuffer(srcMap[k]);
+      jobs.push(decodeAudioBuf(ab).then(buf => { pianoBuffers[+k] = trimPianoBuffer(buf, 6.0); }).catch(()=>{}));
+    } catch(e){}
+  }
+  pianoLoadPromise = Promise.all(jobs);
+  return pianoLoadPromise;
+}
+function pianoSampleOn(note, vel, t){
+  const keys = Object.keys(pianoBuffers);
+  if (!keys.length) return false;
+  let anchor = null, best = 999;
+  for (const k of keys){
+    const a = +k, d = Math.abs(a - note);
+    if (d < best){ best = d; anchor = a; }
+  }
+  const buf = pianoBuffers[anchor];
+  if (!buf) return false;
+  const src = actx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = Math.pow(2, (note - anchor) / 12);
+  const v = clamp(vel / 127, 0.05, 1);
+  const gain = actx.createGain();
+  const peak = (0.18 + 0.82 * Math.pow(v, 1.35)) * 0.95;
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.linearRampToValueAtTime(peak, t + 0.004);
+  let panner = null, lpNode = null;
+  if (actx.createStereoPanner){
+    panner = actx.createStereoPanner();
+    panner.pan.value = clamp((note - 66) / 44, -0.22, 0.22);
+    panner.connect(master);
+  }
+  const outNode = panner || master;
+  if (v < 0.9 && actx.createBiquadFilter){
+    lpNode = actx.createBiquadFilter();
+    lpNode.type = 'lowpass'; lpNode.Q.value = 0.5;
+    lpNode.frequency.value = 900 + 11000 * Math.pow(v, 1.2);
+    src.connect(lpNode); lpNode.connect(gain); gain.connect(outNode);
+  } else {
+    src.connect(gain); gain.connect(outNode);
+  }
+  src.start(t);
+  const damperRel = clamp(0.14 + (72 - note) * 0.006, 0.1, 0.32);
+  const voice = { note, timbre: 'piano', oscs: [], parts: [], amp: gain, panner, filter: lpNode, sources: [src], rel: damperRel, relOverride: damperRel, started: t };
+  keyVoices.set(note, voice);
+  return true;
 }
 function midiToFreq(n){ return 440 * Math.pow(2, (n - 69) / 12); }
 function noiseSrc(when, dur){
@@ -485,6 +570,8 @@ function keyVoiceOn(note, vel){
   const t = actx.currentTime;
   const f = midiToFreq(note);
   const vg = 0.16 + 0.84 * Math.pow(vel / 127, 1.45);
+  // Пианино: настоящее сэмплированное (Salamander), синтез-физмодель — только фолбэк до загрузки сэмплов
+  if (timbre === 'piano' && pianoSampleOn(note, vel, t)) return;
   const voice = { note, timbre, oscs: [], parts: [], amp: null, rel: 0.2, started: t };
   const addOsc = (type, freq, gainPeak, opts = {}) => {
     const o = actx.createOscillator(), a = actx.createGain();
@@ -622,11 +709,13 @@ function releaseKeyVoice(v, fast = false){
     }
   }
   for (const o of v.oscs){ try { o.stop(t + maxRel + 0.03); } catch(e){} }
+  for (const s of (v.sources || [])){ try { s.stop(t + maxRel + 0.05); } catch(e){} }
   setTimeout(() => {
     for (const p of v.parts){ try { p.a.disconnect(); } catch(e){} }
     try { if (v.amp) v.amp.disconnect(); } catch(e){}
     try { if (v.bus) v.bus.disconnect(); } catch(e){}
     try { if (v.panner) v.panner.disconnect(); } catch(e){}
+    try { if (v.filter) v.filter.disconnect(); } catch(e){}
   }, (maxRel + 0.12) * 1000);
 }
 function keyVoiceOff(note, fast = false){
@@ -1058,7 +1147,7 @@ function onMidiBytes(arr, source){
 /* ============================================================
    Подключение: Android-мост / браузерный Web MIDI (для отладки)
    ============================================================ */
-let nativeBridge = null;
+let nativeBridge = null, wsBridge = null, wsBridgeReady = false;
 let midiAccess = null, boundInputs = [];
 let connState = 'disconnected', connName = '';
 const STATE_TEXT = {
@@ -1258,6 +1347,42 @@ document.addEventListener('visibilitychange', () => {
   for (let i = 0; i < 8; i++) padEls[i].classList.remove('active');
 });
 
+// в браузере: локальный MIDI-мост из serve.py (порт 8908) — работает без разрешений Web MIDI
+function connectKidBridge(){
+  if (nativeBridge) return;
+  if (!('WebSocket' in window)) return;
+  const host = location.hostname;
+  if (!(host === '127.0.0.1' || host === 'localhost' || location.protocol === 'file:')) return;
+  const wsHost = host === 'localhost' ? '127.0.0.1' : (host || '127.0.0.1');
+  let ws;
+  try { ws = new WebSocket('ws://' + wsHost + ':8908'); } catch(e){ setTimeout(connectKidBridge, 4000); return; }
+  wsBridge = ws;
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch(e){ return; }
+    if (!m || !m.type) return;
+    if (m.type === 'hello'){
+      if (m.midiReady && boundInputs.length === 0){
+        wsBridgeReady = true;
+        connState = 'connected';
+        const first = (m.ports && m.ports[0]) ? String(m.ports[0]).replace(/\s*\d+$/, '') : 'MIDI';
+        connName = 'MIDI-мост: ' + first;
+        renderConn();
+      }
+    } else if (m.type === 'midi' && Array.isArray(m.data)){
+      if (boundInputs.length === 0) onMidiBytes(m.data, 'bridge');
+    }
+  };
+  ws.onclose = () => {
+    wsBridgeReady = false; wsBridge = null;
+    if (connState === 'connected' && connName.indexOf('MIDI-мост') === 0 && boundInputs.length === 0){
+      connState = 'disconnected'; connName = '';
+      renderConn();
+    }
+    setTimeout(connectKidBridge, 4000);
+  };
+  ws.onerror = () => {};
+}
+
 // нативный мост Android
 if (window.PianoBridge && window.PianoBridge.isNative && window.PianoBridge.isNative()){
   nativeBridge = window.PianoBridge;
@@ -1271,6 +1396,7 @@ if (window.PianoBridge && window.PianoBridge.isNative && window.PianoBridge.isNa
   setTimeout(() => { try { nativeBridge.startScan(); } catch(e){} }, 350);
 } else {
   renderConn();
+  connectKidBridge();
 }
 
 /* API для нативной части и отладки */
