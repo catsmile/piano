@@ -439,45 +439,25 @@ function guitarSampleOn(note, vel, t, voice){
     src.loopEnd = loopEnd / sr;
   }
   const v = clamp(vel / 127, 0.05, 1);
-  // Перегруз: струна → драйв → overdrive-WaveShaper → чистый подмес → кабинет → усилитель
-  const drive = actx.createGain();
-  drive.gain.value = 3.4 + 4.2 * v;            // громкость драйва зависит от силы нажатия
-  const shaper = actx.createWaveShaper();
-  shaper.curve = guitarDistortionCurve();
-  shaper.oversample = '4x';
-  const post = actx.createGain(); post.gain.value = 0.42;
-  src.connect(drive); drive.connect(shaper); shaper.connect(post);
-  // кабинет 4x12: срез низа, плотная середина, срез верха
-  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 95; hp.Q.value = 0.7;
-  const body = actx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 180; body.Q.value = 0.8; body.gain.value = 3.5;
-  const mid = actx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 950; mid.Q.value = 1.0; mid.gain.value = 3.5;
-  const presence = actx.createBiquadFilter(); presence.type = 'peaking'; presence.frequency.value = 2600; presence.Q.value = 1.0; presence.gain.value = 2.0;
-  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3900; lp.Q.value = 0.85;
-  post.connect(hp); hp.connect(body); body.connect(mid); mid.connect(presence); presence.connect(lp);
-  // немного чистого сигнала для читаемости атаки (как параллельный чистый канал усилителя)
-  const clean = actx.createGain(); clean.gain.value = 0.16;
-  src.connect(clean); clean.connect(hp);
-  // ламповый усилитель: быстрая атака, лёгкий спад и долгий сустейн
+  // Звук уже перегруженный (сэмплы Distortion Guitar из GeneralUser GS):
+  // только лёгкая эквализация усилителя и огибающая, без повторного фузза
+  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 85; hp.Q.value = 0.7;
+  const tone = actx.createBiquadFilter(); tone.type = 'lowpass'; tone.Q.value = 0.8;
+  tone.frequency.value = 2600 + 2800 * Math.pow(v, 1.1);   // мягче нажатие — темнее звук
+  const body = actx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 900; body.Q.value = 0.9; body.gain.value = 2.5;
+  const presence = actx.createBiquadFilter(); presence.type = 'peaking'; presence.frequency.value = 2400; presence.Q.value = 1.0; presence.gain.value = 2.0;
   const amp = actx.createGain();
-  const peak = 0.2 + 0.85 * Math.pow(v, 1.15);
+  const peak = 0.42 + 0.58 * Math.pow(v, 1.2);
   amp.gain.setValueAtTime(0.0001, t);
-  amp.gain.linearRampToValueAtTime(peak, t + 0.004);
-  amp.gain.exponentialRampToValueAtTime(peak * 0.86, t + 0.22);
-  amp.gain.exponentialRampToValueAtTime(peak * 0.74, t + 1.8);
-  lp.connect(amp); amp.connect(master);
+  amp.gain.linearRampToValueAtTime(peak, t + 0.003);
+  amp.gain.exponentialRampToValueAtTime(peak * 0.9, t + 0.2);
+  amp.gain.exponentialRampToValueAtTime(peak * 0.8, t + 2.0);
+  src.connect(hp); hp.connect(tone); tone.connect(body); body.connect(presence); presence.connect(amp); amp.connect(master);
   src.start(t);
-  // лёгкое вибрато 5.8 Гц ±~9 центов с задержкой после атаки
-  try {
-    const lfo = actx.createOscillator(), lg = actx.createGain();
-    lfo.type = 'sine'; lfo.frequency.value = 5.8; lg.gain.value = rate * 0.005;
-    lfo.connect(lg); lg.connect(src.playbackRate);
-    lfo.start(t + 0.12);
-    voice.oscs.push(lfo);
-  } catch(e){}
   voice.timbre = 'guitar';
   voice.amp = amp;
   voice.sources = [src];
-  voice.rel = 0.16;
+  voice.rel = 0.12;
   keyVoices.set(note, voice);
   return true;
 }
