@@ -53,7 +53,13 @@
     background:rgba(255,180,84,.08);border:1px solid rgba(255,180,84,.32);color:#ffe3b8;
   }
   .hint.show{display:block}
-  .hint div+div{margin-top:3px}
+  .hint div+div{margin-top:4px}
+  .inline-btn{
+    display:inline-block;margin:2px 2px 0 0;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,180,84,.65);
+    background:rgba(255,180,84,.18);color:#fff3d6;font:inherit;font-weight:700;cursor:pointer;
+  }
+  .inline-btn:hover{background:rgba(255,180,84,.3)}
+  .hint code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:5px;user-select:all}
   .ctrl select,.ctrl input[type=range]{accent-color:var(--teal)}
   .ctrl select{
     background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px;
@@ -155,6 +161,7 @@
     <button type="button" class="pill" id="midiPill" title="Нажми, чтобы подключить/переподключить MIDI"><span class="dot"></span><span id="midiLabel">Ищу MIDI-устройство…</span></button>
     <label class="ctrl">Тембр
       <select id="timbre">
+        <option value="piano" selected>Пианино</option>
         <option value="ep">Электро-пиано</option>
         <option value="organ">Орган</option>
         <option value="synth">Синт-лид</option>
@@ -214,14 +221,15 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /* ============================================================
    Звук (Web Audio)
    ============================================================ */
-let ctx = null, master = null;
-let currentTimbre = 'ep';
+let ctx = null, master = null, noiseBuf = null;
+let currentTimbre = 'piano';
 let volume = 0.72;
 let bend = 0;                 // полутоны
 const voices = new Map();     // midi note -> voice
 let sustainOn = false;
 
 const TIMBRES = {
+  piano: { kind:'piano', release:0.2 },
   ep: { kind:'partials', partials:[
         {ratio:1, type:'sine',     gain:0.95, attack:0.004, decay:2.6, release:0.22},
         {ratio:2, type:'sine',     gain:0.20, attack:0.002, decay:0.45, release:0.12},
@@ -258,10 +266,31 @@ function ensureAudio(){
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.knee.value = 22; comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.22;
     master.connect(comp); comp.connect(ctx.destination);
+    // объёмный «зал» (без сэмплов): короткая свёртка с затухающим шумом
+    try {
+      const irLen = Math.floor(ctx.sampleRate * 1.5);
+      const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++){
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < irLen; i++){
+          const x = i / irLen;
+          d[i] = (Math.random() * 2 - 1) * Math.pow(1 - x, 2.8) * (ch ? 0.9 : 1);
+        }
+      }
+      const conv = ctx.createConvolver(); conv.buffer = ir;
+      const wet = ctx.createGain(); wet.gain.value = 0.13;
+      master.connect(conv); conv.connect(wet); wet.connect(ctx.destination);
+    } catch(e){}
+    // шум для молоточка пианино и барабанов
+    const nLen = Math.floor(ctx.sampleRate * 1.0);
+    noiseBuf = ctx.createBuffer(1, nLen, ctx.sampleRate);
+    const nd = noiseBuf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) nd[i] = Math.random() * 2 - 1;
   }
   if (ctx.state === 'suspended'){ try { ctx.resume().then(updateWebHint, ()=>{}); } catch(e){} }
   try { updateWebHint(); } catch(e){}
 }
+let midiPermState = 'unknown'; // 'granted' | 'prompt' | 'denied' | 'unknown'
 function updateWebHint(){
   const hint = $('webHint'); if (!hint) return;
   const lines = [];
@@ -269,7 +298,11 @@ function updateWebHint(){
   if (!running) lines.push('🔊 <b>Звук:</b> нажми в любом месте страницы или по клавише — браузер включит звук.');
   const pill = $('midiPill');
   if (!(pill && pill.classList.contains('ok'))){
-    lines.push('🎹 <b>Клавиатура:</b> нажми на статус MIDI справа вверху и разреши доступ к MIDI-устройствам (Chrome/Edge, <code>http://127.0.0.1:8907</code>). Можно играть и мышью/с клавиш ПК.');
+    if (midiPermState === 'denied'){
+      lines.push('🎹 <b>Клавиатура:</b> доступ к MIDI запрещён в этом окне/браузере. Открой <code>http://127.0.0.1:8907/index.html</code> в обычном Chrome или Edge, нажми на значок замка слева от адреса → MIDI-устройства → «Разрешить» и обнови страницу. Пока можно играть мышью и с клавиш ПК.');
+    } else {
+      lines.push('🎹 <b>Клавиатура:</b> <button type="button" id="midiConnectBtn" class="inline-btn">Подключить MIDI</button> — нажми и разреши доступ в появившемся запросе браузера. Можно играть мышью и с клавиш ПК.');
+    }
   }
   if (lines.length){ hint.innerHTML = lines.map(t => `<div>${t}</div>`).join(''); hint.classList.add('show'); }
   else { hint.innerHTML = ''; hint.classList.remove('show'); }
@@ -278,10 +311,78 @@ function volGain(v){ return Math.pow(v, 1.7) * 0.9; }
 
 function voiceFreq(note){ return 440 * Math.pow(2, (note - 69 + bend) / 12); }
 
+function noiseSrc(when, dur){
+  const s = ctx.createBufferSource();
+  s.buffer = noiseBuf; s.loop = true;
+  s.start(when); s.stop(when + dur + 0.03);
+  return s;
+}
+
+// Пианино: негармонические обертоны, две струны (биения), удар молоточка,
+// яркость от силы нажатия, двухступенчатое затухание и демпфер.
+function synthPianoOn(note, vel, t){
+  const f = voiceFreq(note);
+  const velocity = clamp(vel / 127, 0.05, 1);
+  const vgp = 0.28 + 0.72 * Math.pow(velocity, 1.35);
+  const out = ctx.createGain(); out.gain.value = 1;
+  let panner = null;
+  if (ctx.createStereoPanner){
+    panner = ctx.createStereoPanner();
+    panner.pan.value = clamp((note - 66) / 44, -0.32, 0.32);
+    out.connect(panner); panner.connect(master);
+  } else out.connect(master);
+  const voice = { note, out, panner, oscs: [], parts: [], sustained: false, released: false, timbre: 'piano' };
+  const B = clamp(0.00018 + 0.00042 * Math.pow(Math.max(0, 60 - note) / 24, 2), 0.0001, 0.0012);
+  const maxPartials = clamp(Math.floor(10000 / f), 4, 12);
+  const t60Base = clamp(6.2 * Math.pow(2, -(note - 48) / 26), 1.1, 6.5);
+  const strikePos = 0.115;
+  const brightness = 0.55 + 0.45 * velocity;
+  const damperRel = clamp(0.09 + (72 - note) * 0.006, 0.07, 0.28);
+  for (let n = 1; n <= maxPartials; n++){
+    const ratio = n * Math.sqrt(1 + B * n * n);
+    const freq = f * ratio;
+    if (freq > 15000) break;
+    let amp = (n === 1) ? 1.0 : Math.pow(n, -1.35) * (Math.abs(Math.sin(Math.PI * n * strikePos)) + 0.12) * Math.pow(brightness, (n - 1) * 0.55);
+    const t60 = t60Base / (1 + 0.32 * (n - 1));
+    const peak = Math.max(0.0007, amp * vgp * 0.1);
+    const strings = (n <= 3) ? [-(1.1 + 0.2 * n), (1.3 + 0.25 * n)] : [0.9];
+    for (const cents of strings){
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = 'sine'; osc.frequency.value = freq; osc.detune.value = cents;
+      const pk = strings.length > 1 ? peak * 0.62 : peak;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(pk, t + 0.0035);
+      g.gain.exponentialRampToValueAtTime(pk * 0.34, t + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.00025, t + Math.max(0.35, t60));
+      osc.connect(g); g.connect(out); osc.start(t);
+      voice.oscs.push({ osc, ratio });
+      voice.parts.push({ g });
+    }
+  }
+  // молоточек: короткий шум + глухой «стук» корпуса
+  const hg = velocity * 0.12;
+  const hsrc = noiseSrc(t, 0.035), hbp = ctx.createBiquadFilter(), hgain = ctx.createGain();
+  hbp.type = 'bandpass'; hbp.frequency.value = clamp(f * 3 + 1400, 1200, 4200); hbp.Q.value = 0.9;
+  hgain.gain.setValueAtTime(0.0001, t);
+  hgain.gain.exponentialRampToValueAtTime(hg, t + 0.002);
+  hgain.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+  hsrc.connect(hbp); hbp.connect(hgain); hgain.connect(out);
+  const thump = ctx.createOscillator(), tg = ctx.createGain();
+  thump.type = 'sine';
+  thump.frequency.setValueAtTime(115, t);
+  thump.frequency.exponentialRampToValueAtTime(72, t + 0.05);
+  tg.gain.setValueAtTime(hg * 0.7, t);
+  tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+  thump.connect(tg); tg.connect(out); thump.start(t); thump.stop(t + 0.07);
+  voice.relOverride = damperRel;
+  voices.set(note, voice);
+}
+
 function synthNoteOn(note, vel = 100){
   ensureAudio();
   if (voices.has(note)) releaseVoice(voices.get(note), 0.03, true);
   const t = ctx.currentTime;
+  if (currentTimbre === 'piano'){ synthPianoOn(note, vel, t); return; }
   const cfg = TIMBRES[currentTimbre];
   const f0 = voiceFreq(note);
   const vg = 0.14 + 0.86 * Math.pow(vel / 127, 1.55);
@@ -329,23 +430,30 @@ function synthNoteOn(note, vel = 100){
   voices.set(note, voice);
 }
 
+function holdAndRamp(param, t, r){
+  try {
+    if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(t);
+    else { param.cancelScheduledValues(t); param.setValueAtTime(Math.max(0.0001, param.value), t); }
+    param.exponentialRampToValueAtTime(0.0001, t + r);
+  } catch(e){}
+}
+function voiceReleaseTime(v){
+  if (v.timbre === 'piano') return v.relOverride || 0.2;
+  const cfg = TIMBRES[v.timbre];
+  return cfg.kind === 'partials' ? Math.max(...cfg.partials.map(p => p.release)) : cfg.release;
+}
 function releaseVoice(v, rel, fast=false){
   if (v.released) return;
   v.released = true;
   const t = ctx.currentTime;
   const r = Math.max(0.02, rel);
-  for (const p of v.parts){
-    try {
-      p.g.gain.cancelScheduledValues(t);
-      p.g.gain.setValueAtTime(Math.max(0.0001, p.g.gain.value), t);
-      p.g.gain.exponentialRampToValueAtTime(0.0001, t + r);
-    } catch(e){}
-  }
+  for (const p of v.parts) holdAndRamp(p.g.gain, t, r);
   for (const o of v.oscs){
     try { o.osc.stop(t + r + 0.05); } catch(e){}
   }
   setTimeout(() => {
     try { v.out.disconnect(); } catch(e){}
+    try { if (v.panner) v.panner.disconnect(); } catch(e){}
     if (voices.get(v.note) === v) voices.delete(v.note);
   }, (r + 0.12) * 1000);
 }
@@ -354,17 +462,13 @@ function synthNoteOff(note){
   const v = voices.get(note);
   if (!v || v.released) return;
   if (sustainOn){ v.sustained = true; return; }
-  const cfg = TIMBRES[v.timbre];
-  const rel = cfg.kind === 'partials' ? Math.max(...cfg.partials.map(p => p.release)) : cfg.release;
-  releaseVoice(v, rel);
+  releaseVoice(v, voiceReleaseTime(v));
 }
 
 function releaseSustained(){
   for (const v of [...voices.values()]){
     if (v.sustained && !v.released){
-      const cfg = TIMBRES[v.timbre];
-      const rel = cfg.kind === 'partials' ? Math.max(...cfg.partials.map(p => p.release)) : cfg.release;
-      releaseVoice(v, rel);
+      releaseVoice(v, voiceReleaseTime(v));
     }
   }
 }
@@ -490,6 +594,27 @@ function setMidiPill(cls, text){
   try { updateWebHint(); } catch(e){}
 }
 
+function refreshMidiPerm(cb){
+  if (navigator.permissions && navigator.permissions.query){
+    try {
+      navigator.permissions.query({ name: 'midi' }).then(p => {
+        midiPermState = p.state;
+        try {
+          p.onchange = () => {
+            midiPermState = p.state;
+            if (midiPermState === 'granted' && !midiAccess) midiInit();
+            updateWebHint();
+          };
+        } catch(e){}
+        if (cb) cb(p.state);
+        updateWebHint();
+      }).catch(() => { if (cb) cb(midiPermState); });
+      return;
+    } catch(e){}
+  }
+  if (cb) cb(midiPermState);
+}
+
 function midiInit(){
   if (midiRequesting) return;
   if (!navigator.requestMIDIAccess){
@@ -499,16 +624,40 @@ function midiInit(){
   midiRequesting = true;
   navigator.requestMIDIAccess({ sysex: false }).then(access => {
     midiRequesting = false;
+    midiPermState = 'granted';
     midiAccess = access;
     bindInputs();
     midiAccess.onstatechange = bindInputs;
+    updateWebHint();
   }).catch(err => {
     midiRequesting = false;
     const name = (err && err.name) || 'ошибка';
-    if (name === 'NotAllowedError' || name === 'SecurityError'){
-      setMidiPill('err', 'MIDI запрещён — нажми и разреши доступ');
+    refreshMidiPerm(state => {
+      if (state === 'denied'){
+        setMidiPill('err', 'MIDI запрещён в браузере — нажми замок у адреса');
+      } else if (name === 'NotAllowedError' || name === 'SecurityError'){
+        setMidiPill('err', 'MIDI не разрешён — нажми «Подключить MIDI»');
+      } else {
+        setMidiPill('err', 'Нет доступа к MIDI (' + name + ') — играйте мышью/клавишами');
+      }
+    });
+  });
+}
+
+// при загрузке: если доступ уже разрешён — подключаемся сразу; иначе показываем кнопку
+function initMidiPermission(){
+  if (!navigator.requestMIDIAccess){
+    setMidiPill('err', 'Web MIDI не поддерживается — играйте мышью/клавишами');
+    return;
+  }
+  refreshMidiPerm(state => {
+    if (state === 'granted'){
+      midiInit();
+    } else if (state === 'denied'){
+      setMidiPill('err', 'MIDI запрещён в этом окне — открой в Chrome/Edge');
     } else {
-      setMidiPill('err', 'Нет доступа к MIDI (' + name + ') — играйте мышью/клавишами');
+      setMidiPill('warn', 'MIDI не подключён — нажми «Подключить MIDI»');
+      updateWebHint();
     }
   });
 }
@@ -676,8 +825,11 @@ const kbdDown = new Map();
 function bindComputerKeyboard(){
   window.addEventListener('keydown', e => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    const tag = (e.target && e.target.tagName) || '';
-    if (/INPUT|SELECT|TEXTAREA/.test(tag)) return;
+    // игнорируем только поля ввода текста; select/range/кнопки не должны блокировать игру с клавиатуры ПК
+    const el = e.target;
+    const tag = (el && el.tagName) || '';
+    const typ = (el && el.type) || '';
+    if (tag === 'TEXTAREA' || (tag === 'INPUT' && !/^(range|checkbox|radio|button|submit|reset)$/i.test(typ))) return;
     if (e.code === 'KeyZ'){ kbdOctave = clamp(kbdOctave - 1, -2, 3); log('Октава клавиатуры: ' + kbdOctave); return; }
     if (e.code === 'KeyX'){ kbdOctave = clamp(kbdOctave + 1, -2, 3); log('Октава клавиатуры: ' + kbdOctave); return; }
     if (!(e.code in KEYMAP) || kbdDown.has(e.code)) return;
@@ -897,6 +1049,13 @@ $('midiPill').addEventListener('click', () => {
   midiAccess = null;
   midiInit();
 });
+$('webHint').addEventListener('click', e => {
+  if (e.target && e.target.id === 'midiConnectBtn'){
+    ensureAudio();
+    midiAccess = null;
+    midiInit();
+  }
+});
 // любой жест пользователя (клик, тап, клавиша) разблокирует звук в браузере
 const unlockAudio = () => {
   try {
@@ -909,7 +1068,7 @@ window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: tr
 window.addEventListener('keydown', unlockAudio, { capture: true });
 window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
 
-midiInit();
+initMidiPermission();
 updateTransport();
 updateWebHint();
 
