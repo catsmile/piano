@@ -849,9 +849,33 @@ function effectiveNote(n, onScreen){
   return magicNote(n);
 }
 const keyVisualEls = new Map();
-const rawToEff = new Map(); // raw note -> effective note while held
-const effCount = new Map();
+// Нажатые клавиши по источникам (множества: повторный Note On не добавляет «второе нажатие»)
+const held = { midi: new Set(), touch: new Set() };
 
+function recomputeKeys(){
+  const counts = new Map();
+  for (const s of [held.midi, held.touch]){
+    for (const raw of s){
+      const eff = effectiveNote(raw);
+      counts.set(eff, (counts.get(eff) || 0) + 1);
+    }
+  }
+  for (const [n, el] of keyVisualEls) el.classList.toggle('active', (counts.get(n) || 0) > 0);
+  return counts;
+}
+function isEffHeld(eff){
+  for (const s of [held.midi, held.touch]){
+    for (const raw of s) if (effectiveNote(raw) === eff) return true;
+  }
+  return false;
+}
+function clearHeldKeysAll(){
+  held.midi.clear();
+  held.touch.clear();
+  keyPtrs.clear();
+  releaseAllKeys();
+  recomputeKeys();
+}
 function buildPiano(){
   const piano = $('piano');
   const whites = [];
@@ -875,32 +899,18 @@ function buildPiano(){
     keyVisualEls.set(n, el);
   }
 }
-function pressVisual(note){
-  const c = (effCount.get(note) || 0) + 1;
-  effCount.set(note, c);
-  if (c === 1){ const el = keyVisualEls.get(note); if (el) el.classList.add('active'); }
-}
-function releaseVisual(note){
-  const c = (effCount.get(note) || 0) - 1;
-  if (c <= 0){
-    effCount.delete(note);
-    const el = keyVisualEls.get(note); if (el) el.classList.remove('active');
-  } else effCount.set(note, c);
-}
-
-function keyDown(raw, vel = 100){
+function keyDown(raw, vel = 100, source = 'midi'){
   ensureAudio();
   const eff = effectiveNote(raw);
-  rawToEff.set(raw, eff);
-  pressVisual(eff);
+  held[source].add(raw);
+  recomputeKeys();
   keyVoiceOn(eff, vel);
 }
-function keyUp(raw){
-  const eff = rawToEff.get(raw);
-  if (eff === undefined) return;
-  rawToEff.delete(raw);
-  releaseVisual(eff);
-  keyVoiceOff(eff);
+function keyUp(raw, source = 'midi'){
+  held[source].delete(raw);
+  recomputeKeys();
+  const eff = effectiveNote(raw);
+  if (!isEffHeld(eff)) keyVoiceOff(eff);
 }
 
 const keyPtrs = new Map(); // pointerId -> raw note on screen
@@ -915,13 +925,15 @@ function bindPianoTouch(){
     try { piano.setPointerCapture(e.pointerId); } catch(_){}
     const r = el.getBoundingClientRect();
     const vel = clamp(Math.round(55 + 72 * ((e.clientY - r.top) / r.height)), 35, 127);
-    keyDown(raw, vel);
+    keyDown(raw, vel, 'touch');
   });
   const end = e => {
     if (!keyPtrs.has(e.pointerId)) return;
     const raw = keyPtrs.get(e.pointerId);
     keyPtrs.delete(e.pointerId);
-    keyUp(raw);
+    let still = false;
+    for (const n of keyPtrs.values()) if (n === raw) still = true;
+    if (!still) keyUp(raw, 'touch');
   };
   piano.addEventListener('pointerup', end);
   piano.addEventListener('pointercancel', end);
@@ -1022,11 +1034,11 @@ function onMidiBytes(arr, source){
   if (type === 0x90 && d2 > 0){
     const pi = padIndexFor(d1, ch);
     if (pi >= 0) padDown(pi, d2, false);
-    else keyDown(d1, d2);
+    else keyDown(d1, d2, 'midi');
   } else if (type === 0x80 || (type === 0x90 && d2 === 0)){
     const pi = padIndexFor(d1, ch);
     if (pi >= 0) padUp(pi);
-    else keyUp(d1);
+    else keyUp(d1, 'midi');
   } else if (type === 0xB0){
     const cc = d1, val = d2;
     if (cc === 64){
@@ -1038,9 +1050,7 @@ function onMidiBytes(arr, source){
       stopAllPulses();
       for (let i = 0; i < 8; i++) padEls[i].classList.remove('active');
       sustainPedal = false;
-      releaseAllKeys();
-      rawToEff.clear();
-      for (const n of [...effCount.keys()]) { effCount.delete(n); const el = keyVisualEls.get(n); if (el) el.classList.remove('active'); }
+      clearHeldKeysAll();
     }
   }
 }
@@ -1106,6 +1116,16 @@ function renderConn(){
 function onNativeStatus(st, name){
   connState = st || 'disconnected';
   connName = name || '';
+  // при разрыве/переподключении BLE сбрасываем «зависшие» клавиши и пэды
+  if (connState !== 'connected'){
+    let changed = false;
+    if (held.midi.size){ held.midi.clear(); changed = true; }
+    if (changed){ recomputeKeys(); releaseAllKeys(); }
+    if (pulses.size){
+      stopAllPulses();
+      for (let i = 0; i < 8; i++) padEls[i].classList.remove('active');
+    }
+  }
   renderConn();
 }
 
@@ -1197,8 +1217,10 @@ $('magicBtn').addEventListener('click', () => {
   $('magicBtn').classList.toggle('on', state.magic);
   $('magicBtn').textContent = state.magic ? '✨ Волшебные: вкл' : '✨ Волшебные: выкл';
   releaseAllKeys();
-  rawToEff.clear();
-  for (const n of [...effCount.keys()]) { effCount.delete(n); const el = keyVisualEls.get(n); if (el) el.classList.remove('active'); }
+  held.midi.clear();
+  held.touch.clear();
+  keyPtrs.clear();
+  recomputeKeys();
 });
 $('magicBtn').classList.toggle('on', state.magic);
 $('magicBtn').textContent = state.magic ? '✨ Волшебные: вкл' : '✨ Волшебные: выкл';
@@ -1226,6 +1248,15 @@ $('footNote').addEventListener('click', () => {
 // разблокировка звука первым касанием
 const unlock = () => { try { ensureAudio(); } catch(e){} };
 window.addEventListener('pointerdown', unlock, { passive:true });
+// если приложение ушло в фон/экран погас — отпускаем всё, чтобы ничего не залипло
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  held.midi.clear(); held.touch.clear(); keyPtrs.clear();
+  recomputeKeys();
+  releaseAllKeys();
+  stopAllPulses();
+  for (let i = 0; i < 8; i++) padEls[i].classList.remove('active');
+});
 
 // нативный мост Android
 if (window.PianoBridge && window.PianoBridge.isNative && window.PianoBridge.isNative()){

@@ -365,7 +365,8 @@ function updateBend(){
 const LOW = 36, HIGH = 96; // C2..C7
 const whiteSemis = new Set([0,2,4,5,7,9,11]);
 const keyEls = new Map();
-const visualCount = new Map(); // note -> count pressed (визуально)
+// Нажатые ноты по источникам (множества — дубли Note On не копят счётчик)
+const held = { midi: new Set(), mouse: new Set(), kbd: new Set(), sched: new Set() };
 const padEls = [];
 const PAD_NOTES = [40,41,42,43,36,37,38,39];
 
@@ -408,32 +409,18 @@ function buildPads(){
   }
 }
 
-function refreshNow(){
+function recomputeVisuals(){
+  const counts = new Map();
+  for (const s of Object.values(held)) for (const n of s) counts.set(n, (counts.get(n) || 0) + 1);
+  for (const [n, el] of keyEls) el.classList.toggle('active', (counts.get(n) || 0) > 0);
+  PAD_NOTES.forEach((n, i) => padEls[i].classList.toggle('active', (counts.get(n) || 0) > 0));
+  refreshNow([...counts.keys()]);
+}
+function refreshNow(active){
   const now = $('nowPlaying');
-  const active = [...visualCount.entries()].filter(([,c]) => c > 0).map(([n]) => n).sort((a,b)=>a-b);
+  active = (active || []).slice().sort((a,b) => a - b);
   if (!active.length){ now.innerHTML = '<span class="muted">Нажмите клавишу или сыграйте ноту</span>'; return; }
   now.innerHTML = active.map(n => `<span class="note">${noteName(n)}</span>`).join('');
-}
-
-function pressVisual(note){
-  const c = (visualCount.get(note) || 0) + 1;
-  visualCount.set(note, c);
-  if (c === 1){
-    const el = keyEls.get(note); if (el) el.classList.add('active');
-    const pi = PAD_NOTES.indexOf(note);
-    if (pi >= 0) padEls[pi].classList.add('active');
-    refreshNow();
-  }
-}
-function releaseVisual(note){
-  const c = (visualCount.get(note) || 0) - 1;
-  if (c <= 0){
-    visualCount.delete(note);
-    const el = keyEls.get(note); if (el) el.classList.remove('active');
-    const pi = PAD_NOTES.indexOf(note);
-    if (pi >= 0) padEls[pi].classList.remove('active');
-    refreshNow();
-  } else visualCount.set(note, c);
 }
 
 /* ============================================================
@@ -442,25 +429,31 @@ function releaseVisual(note){
 let recording = false, recStart = 0, recEvents = [];
 let playing = false, playTimers = [];
 
-function userNoteOn(note, vel){
-  pressVisual(note);
+function userNoteOn(note, vel, source = 'midi'){
+  held[source].add(note);
+  recomputeVisuals();
   synthNoteOn(note, vel);
   if (recording) recEvents.push({ t: performance.now() - recStart, type: 'on', note, vel: clamp(Math.round(vel), 1, 127) });
 }
-function userNoteOff(note){
-  releaseVisual(note);
-  synthNoteOff(note);
+function userNoteOff(note, source = 'midi'){
+  held[source].delete(note);
+  recomputeVisuals();
+  // если та же нота ещё удерживается другим источником — не гасим звук
+  let still = false;
+  for (const s of Object.values(held)) for (const n of s) if (n === note) still = true;
+  if (!still) synthNoteOff(note);
   if (recording) recEvents.push({ t: performance.now() - recStart, type: 'off', note });
 }
 const scheduledActive = new Set();
-function playbackNoteOn(note, vel){ pressVisual(note); synthNoteOn(note, vel); scheduledActive.add(note); }
-function playbackNoteOff(note){ scheduledActive.delete(note); releaseVisual(note); synthNoteOff(note); }
+function playbackNoteOn(note, vel){ held.sched.add(note); scheduledActive.add(note); recomputeVisuals(); synthNoteOn(note, vel); }
+function playbackNoteOff(note){ scheduledActive.delete(note); held.sched.delete(note); recomputeVisuals(); synthNoteOff(note); }
 function releaseScheduled(){
   for (const note of [...scheduledActive]){
     scheduledActive.delete(note);
-    releaseVisual(note);
+    held.sched.delete(note);
     synthNoteOff(note);
   }
+  recomputeVisuals();
 }
 
 /* --- MIDI --- */
@@ -560,15 +553,18 @@ function onMidiMessage(e){
   const type = status & 0xF0;
   const ch = (status & 0x0F) + 1;
   if (type === 0x90 && d[2] > 0){
-    userNoteOn(d[1], d[2]);
+    userNoteOn(d[1], d[2], 'midi');
     log(`Note On  ${noteName(d[1])} (${d[1]})  vel ${d[2]}  ch ${ch}`, 'on');
   } else if (type === 0x80 || (type === 0x90 && d[2] === 0)){
-    userNoteOff(d[1]);
+    userNoteOff(d[1], 'midi');
     log(`Note Off ${noteName(d[1])} (${d[1]})  ch ${ch}`, 'off');
   } else if (type === 0xB0){
     const cc = d[1], val = d[2];
     if (cc === 120 || cc === 123){ allNotesOff(); }
-    if (cc === 123){ for (const n of [...visualCount.keys()]) { visualCount.delete(n); const el = keyEls.get(n); if (el) el.classList.remove('active'); } refreshNow(); }
+    if (cc === 123){
+      for (const s of Object.values(held)) s.clear();
+      recomputeVisuals();
+    }
     setCC(cc, val, ch);
     log(`CC ${cc} = ${val}  ch ${ch}`, 'cc');
   } else if (type === 0xE0){
@@ -614,13 +610,16 @@ function bindPianoPointer(){
     // velocity по вертикали: ниже — громче
     const r = el.getBoundingClientRect();
     const vel = clamp(Math.round(50 + 77 * ((e.clientY - r.top) / r.height)), 30, 127);
-    userNoteOn(note, vel);
+    userNoteOn(note, vel, 'mouse');
   });
   const end = e => {
     if (!pointerNotes.has(e.pointerId)) return;
     const note = pointerNotes.get(e.pointerId);
     pointerNotes.delete(e.pointerId);
-    userNoteOff(note);
+    // другой палец может держать ту же клавишу
+    let still = false;
+    for (const n of pointerNotes.values()) if (n === note) still = true;
+    if (!still) userNoteOff(note, 'mouse');
   };
   piano.addEventListener('pointerup', end);
   piano.addEventListener('pointercancel', end);
@@ -645,17 +644,19 @@ function bindComputerKeyboard(){
     if (!(e.code in KEYMAP) || kbdDown.has(e.code)) return;
     const note = 48 + kbdOctave * 12 + KEYMAP[e.code];
     kbdDown.set(e.code, note);
-    userNoteOn(note, 98);
+    userNoteOn(note, 98, 'kbd');
   });
   window.addEventListener('keyup', e => {
     if (!kbdDown.has(e.code)) return;
     const note = kbdDown.get(e.code);
     kbdDown.delete(e.code);
-    userNoteOff(note);
+    userNoteOff(note, 'kbd');
   });
   window.addEventListener('blur', () => {
-    for (const note of kbdDown.values()) userNoteOff(note);
+    for (const note of [...held.kbd]) userNoteOff(note, 'kbd');
+    held.kbd.clear();
     kbdDown.clear();
+    recomputeVisuals();
   });
 }
 
@@ -842,6 +843,15 @@ $('stopBtn').addEventListener('click', () => {
 $('playBtn').addEventListener('click', startPlayback);
 $('exportBtn').addEventListener('click', exportMidi);
 $('demoBtn').addEventListener('click', () => { if (demoOn) stopDemo(); else startDemo(); });
+// если вкладка/приложение ушло в фон — сбрасываем удерживаемые ноты, чтобы ничего не залипло
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  for (const s of Object.values(held)) s.clear();
+  pointerNotes.clear();
+  kbdDown.clear();
+  recomputeVisuals();
+  allNotesOff();
+});
 $('clearLog').addEventListener('click', () => { $('log').innerHTML = ''; });
 
 midiInit();
