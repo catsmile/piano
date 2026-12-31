@@ -1240,6 +1240,19 @@ function onConnBtn(){
     }
   }
 }
+function kidMidiInit(){
+  if (nativeBridge) return;
+  if (!navigator.requestMIDIAccess){ connState = 'disconnected'; renderConn(); return; }
+  if (midiAccess){ bindWebMidi(); return; }
+  navigator.requestMIDIAccess({ sysex: false }).then(acc => {
+    midiAccess = acc;
+    bindWebMidi();
+    acc.onstatechange = bindWebMidi;
+  }).catch(() => {
+    connState = 'disconnected'; connName = '';
+    renderConn();
+  });
+}
 function bindWebMidi(){
   if (!midiAccess) return;
   const inputs = [...midiAccess.inputs.values()];
@@ -1252,6 +1265,7 @@ function bindWebMidi(){
   boundInputs = [];
   for (const inp of targets){
     inp.onmidimessage = e => onMidiBytes(Array.from(e.data), 'webmidi');
+    try { const pr = inp.open && inp.open(); if (pr && pr.catch) pr.catch(() => {}); } catch(e){}
     boundInputs.push(inp);
   }
   if (boundInputs.length){
@@ -1396,7 +1410,8 @@ if (window.PianoBridge && window.PianoBridge.isNative && window.PianoBridge.isNa
   setTimeout(() => { try { nativeBridge.startScan(); } catch(e){} }, 350);
 } else {
   renderConn();
-  connectKidBridge();
+  // как в исходной веб-версии: сразу просим Web MIDI (в Chrome/Edge); кнопка-статус повторит запрос
+  kidMidiInit();
 }
 
 /* API для нативной части и отладки */
