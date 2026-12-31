@@ -585,6 +585,7 @@ function releaseScheduled(){
 
 /* --- MIDI --- */
 let midiAccess = null, activeInput = null, boundInputs = [], midiRequesting = false;
+let bridgeWs = null, bridgeReady = false, bridgePorts = [], bridgeError = '';
 const ccRows = new Map();
 
 function setMidiPill(cls, text){
@@ -644,6 +645,46 @@ function midiInit(){
   });
 }
 
+// Локальный MIDI-мост из serve.py: работает в любом браузере (даже без Web MIDI и разрешений)
+function connectBridge(){
+  if (!('WebSocket' in window)) return;
+  const host = location.hostname;
+  if (!(host === '127.0.0.1' || host === 'localhost' || location.protocol === 'file:')) return;
+  const wsHost = host === 'localhost' ? '127.0.0.1' : (host || '127.0.0.1');
+  let ws;
+  try { ws = new WebSocket('ws://' + wsHost + ':8908'); } catch(e){ setTimeout(connectBridge, 4000); return; }
+  bridgeWs = ws;
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch(e){ return; }
+    if (!m || !m.type) return;
+    if (m.type === 'hello'){
+      bridgeReady = !!m.midiReady;
+      bridgePorts = m.ports || [];
+      bridgeError = m.error || '';
+      if (bridgeReady){
+        if (boundInputs.length === 0){
+          const nm = bridgePorts[0] || 'MIDI';
+          setMidiPill('ok', 'MIDI-мост: ' + nm + (bridgePorts.length > 1 ? ' +' + (bridgePorts.length - 1) : ''));
+          log('MIDI-мост подключён: ' + bridgePorts.join(', '));
+        }
+      } else if (boundInputs.length === 0){
+        initMidiPermission();
+      }
+      updateWebHint();
+    } else if (m.type === 'midi' && Array.isArray(m.data)){
+      // если Web MIDI уже привязан — он источник, мост не дублируем
+      if (boundInputs.length === 0) onMidiMessage({ data: m.data });
+    }
+  };
+  ws.onclose = () => {
+    const wasReady = bridgeReady;
+    bridgeReady = false; bridgeWs = null;
+    if (wasReady && boundInputs.length === 0 && !midiAccess) initMidiPermission();
+    setTimeout(connectBridge, 4000);
+  };
+  ws.onerror = () => {};
+}
+
 // при загрузке: если доступ уже разрешён — подключаемся сразу; иначе показываем кнопку
 function initMidiPermission(){
   if (!navigator.requestMIDIAccess){
@@ -673,6 +714,8 @@ function bindInputs(){
   boundInputs = [];
   for (const inp of targets){
     inp.onmidimessage = onMidiMessage;
+    // на всякий случай открываем порт явно: без open() некоторые версии Chromium/Edge не присылают midimessage
+    try { const pr = inp.open && inp.open(); if (pr && pr.catch) pr.catch(() => {}); } catch(e){}
     boundInputs.push(inp);
   }
   activeInput = boundInputs[0] || null;
@@ -1045,7 +1088,7 @@ document.addEventListener('visibilitychange', () => {
 });
 $('clearLog').addEventListener('click', () => { $('log').innerHTML = ''; });
 $('midiPill').addEventListener('click', () => {
-  if (midiAccess && $('midiPill').classList.contains('ok')) return;
+  if ($('midiPill').classList.contains('ok')) return;
   midiAccess = null;
   midiInit();
 });
@@ -1068,7 +1111,12 @@ window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: tr
 window.addEventListener('keydown', unlockAudio, { capture: true });
 window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
 
-initMidiPermission();
+// Сначала пробуем локальный MIDI-мост (serve.py, порт 8908) — ему не нужно разрешение браузера.
+// Если моста нет, через 0.7 с включаем обычный Web MIDI (Chrome/Edge).
+connectBridge();
+setTimeout(() => {
+  if (!bridgeReady && boundInputs.length === 0) initMidiPermission();
+}, 700);
 updateTransport();
 updateWebHint();
 
@@ -1077,7 +1125,11 @@ window.__pianoLab = {
   noteOn: (n, v = 100) => userNoteOn(n, v),
   noteOff: n => userNoteOff(n),
   midi: (data) => onMidiMessage({ data }),
-  state: () => ({ hasMidi: !!midiAccess, input: activeInput && activeInput.name, inputs: boundInputs.length, ctx: ctx && ctx.state, voices: voices.size, recording, recEvents: recEvents.length }),
+  state: () => ({
+    hasMidi: !!midiAccess, input: activeInput && activeInput.name, inputs: boundInputs.length,
+    ports: boundInputs.map(i => ({ name: i.name, state: i.state, connection: i.connection, hasHandler: !!i.onmidimessage })),
+    perm: midiPermState, ctx: ctx && ctx.state, voices: voices.size, recording, recEvents: recEvents.length
+  }),
 };
 })();
 </script>
