@@ -247,15 +247,16 @@ const SOUNDS = {
   chordF:  {name:'Аккорд F', icon:'🎼', group:'melody', type:'chord', chord:[41,48,53,57,60]},
   chordC:  {name:'Аккорд C', icon:'🎼', group:'melody', type:'chord', chord:[48,52,55,60,64]},
   chordG:  {name:'Аккорд G', icon:'🎼', group:'melody', type:'chord', chord:[43,50,55,59,62]},
-  /* Numb (Linkin Park, вступление): синт-хук с эхом и струнные F#m–D–A–E */
-  numbHook:  {name:'Хук Numb',   icon:'🎹', group:'numb', type:'numbhook'},
-  numbHalf1: {name:'Хук-1',      icon:'🎹', group:'numb', type:'numbhalf', half:0},
-  numbHalf2: {name:'Хук-2',      icon:'🎹', group:'numb', type:'numbhalf', half:1},
-  numbProg:  {name:'Аккорды Numb', icon:'🎼', group:'numb', type:'numbprog'},
-  numbFm:    {name:'Струны F#m', icon:'🎻', group:'numb', type:'numbpad', chord:[54,57,61,66]},
-  numbD:     {name:'Струны D',   icon:'🎻', group:'numb', type:'numbpad', chord:[50,57,62,66]},
-  numbA:     {name:'Струны A',   icon:'🎻', group:'numb', type:'numbpad', chord:[57,61,64,69]},
-  numbE:     {name:'Струны E',   icon:'🎻', group:'numb', type:'numbpad', chord:[52,59,64,68]},
+  /* Numb (Linkin Park, вступление): ноты синт-хука (C# E F# G# A) и струнные аккорды F#m–D–A–E */
+  numbNoteC: {name:'Хук C#', icon:'🎹', group:'numb', type:'numbnote', note:73},
+  numbNoteE: {name:'Хук E',  icon:'🎹', group:'numb', type:'numbnote', note:76},
+  numbNoteF: {name:'Хук F#', icon:'🎹', group:'numb', type:'numbnote', note:78},
+  numbNoteG: {name:'Хук G#', icon:'🎹', group:'numb', type:'numbnote', note:80},
+  numbNoteA: {name:'Хук A',  icon:'🎹', group:'numb', type:'numbnote', note:81},
+  numbPadFm: {name:'Струны F#m', icon:'🎻', group:'numb', type:'numbpad', chord:[54,57,61,66]},
+  numbPadD:  {name:'Струны D',   icon:'🎻', group:'numb', type:'numbpad', chord:[50,57,62,66]},
+  numbPadA:  {name:'Струны A',   icon:'🎻', group:'numb', type:'numbpad', chord:[57,61,64,69]},
+  numbPadE:  {name:'Струны E',   icon:'🎻', group:'numb', type:'numbpad', chord:[52,59,64,68]},
   /* бас */
   bassA:   {name:'Бас A', icon:'🎸', group:'bass', type:'bass', note:45},
   bassF:   {name:'Бас F', icon:'🎸', group:'bass', type:'bass', note:41},
@@ -273,7 +274,7 @@ const DEFAULT_KITS = {
   drums:  ['kick','snare','hat','clap','tom','openhat','crash','shaker'],
   song:   ['pulseAm','pulseF','pulseC','pulseG','kick','snare','hat','clap'],
   chords: ['chordAm','chordF','chordC','chordG','pulseAm','pulseF','pulseC','pulseG'],
-  numb:   ['numbHook','numbHalf1','numbHalf2','numbProg','numbFm','numbD','numbA','numbE'],
+  numb:   ['numbNoteC','numbNoteE','numbNoteG','numbNoteA','numbPadFm','numbPadD','numbPadA','numbPadE'],
 };
 const TIMBRE_META = {
   piano:    {name:'Пианино'},
@@ -477,32 +478,10 @@ function guitarSampleOn(note, vel, t, voice){
 }
 
 /* ============================================================
-   Numb (Linkin Park) — вступление: синт-хук с эхом + струнные F#m–D–A–E
-   Мелодия и ритм (110 BPM, как в записи): хук начинается с затакта
-   (на «и» третьей доли), дальше аккорды F#m–D–A–E по такту.
-   C#5 E5 C#5 | F#5(1.5) A5(1.5) G#5(3) … C#5 E5 C#5 | A5(1.5) G#5(1.5) E5(3)
+   Numb (Linkin Park) — звуки вступления: синт-хук и струнные F#m–D–A–E
+   Хук: C#5 E5 C#5 | F#5 A5 G#5 | C#5 E5 C#5 | A5 G#5 E5 (110 BPM, как в записи)
    ============================================================ */
 const NUMB_BEAT = 60 / BPM_NUMB; // 0.545 с
-const NUMB_HOOK1 = [
-  { t: 0.0, n: 73, d: 0.5 }, { t: 0.5, n: 76, d: 0.5 }, { t: 1.0, n: 73, d: 0.5 },
-  { t: 1.5, n: 78, d: 1.5 }, { t: 3.0, n: 81, d: 1.5 }, { t: 4.5, n: 80, d: 3.0 },
-];
-const NUMB_HOOK2 = [
-  { t: 0.0, n: 73, d: 0.5 }, { t: 0.5, n: 76, d: 0.5 }, { t: 1.0, n: 73, d: 0.5 },
-  { t: 1.5, n: 81, d: 1.5 }, { t: 3.0, n: 80, d: 1.5 }, { t: 4.5, n: 76, d: 3.0 },
-];
-// аккорды идут с шагом 4 доли, первый F#m — через 1.5 доли после затакта хука
-const NUMB_CHORDS = [
-  { t: 1.5,  notes: [54,57,61,66] }, // F#m
-  { t: 5.5,  notes: [50,57,62,66] }, // D
-  { t: 9.5,  notes: [57,61,64,69] }, // A
-  { t: 13.5, notes: [52,59,64,68] }, // E
-];
-// хук по шагам 16-й сетки (4 шага = доля) — для «Бита»
-const NUMB_HOOK_STEPS = [
-  ...[0,0.5,1.0,1.5,3.0,4.5].map((t,i) => [t*4, NUMB_HOOK1[i].n, NUMB_HOOK1[i].d]),
-  ...[8,8.5,9.0,9.5,11.0,12.5].map((t,i) => [t*4, NUMB_HOOK2[i].n, NUMB_HOOK2[i].d]),
-];
 
 let numbEchoIn = null;
 function ensureNumbEcho(){
@@ -542,39 +521,28 @@ function numpHookNote(note, when, durSec, gain = 1){
   amp.connect(send); send.connect(ensureNumbEcho());
   for (const o of [o1, o2, o3]){ o.start(when); o.stop(Math.max(end, d1) + 0.3); }
 }
-// струнный пэд-аккорд (мягкая атака, два расстроенных «смычка» на ноту)
+// струнный аккорд (мягкая атака, два расстроенных «смычка» на ноту)
 function numbPad(notes, when, durSec, gain = 1){
   const peak = 0.05 * gain;
   const end = when + Math.max(0.3, durSec);
   const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1700; lp.Q.value = 0.5;
   const amp = actx.createGain();
   amp.gain.setValueAtTime(0.0001, when);
-  amp.gain.linearRampToValueAtTime(peak, when + 0.28);
-  amp.gain.setValueAtTime(peak, Math.max(when + 0.3, end - 0.2));
-  amp.gain.exponentialRampToValueAtTime(0.0001, end + 0.5);
+  amp.gain.linearRampToValueAtTime(peak, when + 0.12);
+  amp.gain.setValueAtTime(peak, Math.max(when + 0.13, end - 0.15));
+  amp.gain.exponentialRampToValueAtTime(0.0001, end + 0.55);
   lp.connect(amp); amp.connect(master);
   for (const n of notes){
     const f = midiToFreq(n);
     for (const det of [-7, 7]){
       const o = actx.createOscillator(), og = actx.createGain();
       o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det; og.gain.value = 0.5;
-      o.connect(og); og.connect(lp); o.start(when); o.stop(end + 0.55);
+      o.connect(og); og.connect(lp); o.start(when); o.stop(end + 0.6);
     }
   }
 }
-// один проигрыш фрагмента: 'numbhook' (4 такта целиком), 'numbhalf' (половинка), 'numbprog' (4 аккорда)
-function playNumbOnce(kind, half, vel, when){
-  const vg = 0.72 + 0.28 * Math.pow(clamp(vel / 127, 0.05, 1), 1.3);
-  if (kind === 'numbhook'){
-    for (const ev of NUMB_HOOK1) numpHookNote(ev.n, when + ev.t * NUMB_BEAT, ev.d * NUMB_BEAT, vg);
-    for (const ev of NUMB_HOOK2) numpHookNote(ev.n, when + (8 + ev.t) * NUMB_BEAT, ev.d * NUMB_BEAT, vg);
-    for (const ch of NUMB_CHORDS) numbPad(ch.notes, when + ch.t * NUMB_BEAT, 4 * NUMB_BEAT, 0.9 * vg);
-  } else if (kind === 'numbhalf'){
-    const evs = half ? NUMB_HOOK2 : NUMB_HOOK1;
-    for (const ev of evs) numpHookNote(ev.n, when + ev.t * NUMB_BEAT, ev.d * NUMB_BEAT, vg);
-  } else if (kind === 'numbprog'){
-    for (let i = 0; i < 4; i++) numbPad(NUMB_CHORDS[i].notes, when + i * 4 * NUMB_BEAT, 4 * NUMB_BEAT, 0.95 * vg);
-  }
+function numbVelGain(vel){
+  return 0.72 + 0.28 * Math.pow(clamp(vel / 127, 0.05, 1), 1.3);
 }
 
 function pianoSampleOn(note, vel, t){
@@ -1038,34 +1006,7 @@ function pulseStop(padIdx){
   clearInterval(p.timer);
   pulses.delete(padIdx);
 }
-
-/* ---- Numb: хук и аккорды повторяются, пока держишь пэд; тап играет один раз ---- */
-const numbLoops = new Map(); // padIdx -> {kind, half, vel, len, nextTime, timer}
-function numbLoopStart(padIdx, def, vel, firstWhen){
-  numbLoopStop(padIdx);
-  const len = (def.type === 'numbhalf' ? 8 : 16) * NUMB_BEAT;
-  playNumbOnce(def.type, def.half || 0, vel, firstWhen); // первый проход (и один раз для короткого тапа)
-  const p = { kind: def.type, half: def.half || 0, vel, len, nextTime: firstWhen + len, timer: 0 };
-  const tick = () => {
-    if (numbLoops.get(padIdx) !== p) return;
-    while (p.nextTime < actx.currentTime + 0.05){
-      playNumbOnce(p.kind, p.half, p.vel, p.nextTime);
-      p.nextTime += p.len;
-    }
-  };
-  p.timer = setInterval(tick, 25);
-  numbLoops.set(padIdx, p);
-}
-function numbLoopStop(padIdx){
-  const p = numbLoops.get(padIdx);
-  if (!p) return;
-  clearInterval(p.timer);
-  numbLoops.delete(padIdx);
-}
-function stopAllPulses(){
-  for (const idx of [...pulses.keys()]) pulseStop(idx);
-  for (const idx of [...numbLoops.keys()]) numbLoopStop(idx);
-}
+function stopAllPulses(){ for (const idx of [...pulses.keys()]) pulseStop(idx); }
 
 /* ============================================================
    Пэды: логика
@@ -1096,9 +1037,6 @@ function buildPads(){
   }
   renderPads();
 }
-function isHoldSound(def){
-  return !!def && (def.type === 'pulse' || def.type === 'numbhook' || def.type === 'numbhalf' || def.type === 'numbprog');
-}
 function renderPads(){
   const kit = state.kits[state.kit];
   for (let i = 0; i < 8; i++){
@@ -1106,7 +1044,7 @@ function renderPads(){
     padEls[i].querySelector('.ico').textContent = def.icon;
     padEls[i].querySelector('.name').textContent = def.name;
     let hold = padEls[i].querySelector('.hold');
-    if (isHoldSound(def)){
+    if (def.type === 'pulse'){
       if (!hold){ hold = document.createElement('span'); hold.className = 'hold'; padEls[i].appendChild(hold); }
       hold.textContent = 'держи';
     } else if (hold) hold.remove();
@@ -1122,11 +1060,13 @@ function padDown(idx, vel = 104, fromTouch = false){
     // сразу звучит первый удар — короткий тап тоже слышно; если держать, пульс продолжится
     epHit(def.chord, vel, actx.currentTime + 0.004, 0.42, 0.9);
     pulseStart(idx, id, vel);
-  } else if (def.type === 'numbhook' || def.type === 'numbhalf' || def.type === 'numbprog'){
-    // Numb: тап — фрагмент вступления один раз, держишь — повторяется
-    numbLoopStart(idx, def, vel, actx.currentTime + 0.02);
+  } else if (def.type === 'numbnote'){
+    // Numb: нота синт-хука с эхом
+    numpHookNote(def.note, actx.currentTime + 0.005, 0.42, numbVelGain(vel));
+    flashPad(idx);
   } else if (def.type === 'numbpad'){
-    numbPad(def.chord, actx.currentTime + 0.02, 4 * NUMB_BEAT, 1);
+    // Numb: струнный аккорд на такт (4 доли при 110 BPM)
+    numbPad(def.chord, actx.currentTime + 0.005, 4 * NUMB_BEAT, numbVelGain(vel));
     flashPad(idx);
   } else if (def.type === 'chord'){
     epHit(def.chord, vel, actx.currentTime + 0.005, 1.4, 1);
@@ -1142,14 +1082,13 @@ function padDown(idx, vel = 104, fromTouch = false){
 function flashPad(idx){
   clearTimeout(padEls[idx]._flash);
   padEls[idx]._flash = setTimeout(() => {
-    if (!pulses.has(idx) && !numbLoops.has(idx)) padEls[idx].classList.remove('active');
+    if (!pulses.has(idx)) padEls[idx].classList.remove('active');
   }, 170);
 }
 function padUp(idx){
   clearTimeout(padEls[idx]._flash);
   padEls[idx].classList.remove('active');
   pulseStop(idx);
-  numbLoopStop(idx);
 }
 
 /* ---- редактор пэдов ---- */
@@ -1202,8 +1141,8 @@ function previewSound(id){
   if (def.type === 'pulse'){
     const step = 60 / BPM / 2;
     for (let i = 0; i < 3; i++) epHit(def.chord, 104, t + i * step, 0.4, 0.85);
-  } else if (def.type === 'numbhook' || def.type === 'numbhalf' || def.type === 'numbprog'){
-    playNumbOnce(def.type, def.half || 0, 104, t);
+  } else if (def.type === 'numbnote'){
+    numpHookNote(def.note, t, 0.42, 1);
   } else if (def.type === 'numbpad'){
     numbPad(def.chord, t, 4 * NUMB_BEAT, 1);
   } else if (def.type === 'chord'){
@@ -1227,18 +1166,12 @@ function buildKits(){
     wrap.appendChild(b);
   }
 }
-function renderChordLabels(){
-  const names = state.kit === 'numb' ? ['F#m', 'D', 'A', 'E'] : ['Am', 'F', 'C', 'G'];
-  const spans = $('chords').children;
-  for (let i = 0; i < spans.length; i++) spans[i].textContent = names[i] || '';
-}
 function selectKit(k){
   if (beatOn) stopBeat();
   stopAllPulses();
   for (let i = 0; i < 8; i++) padEls[i].classList.remove('active');
   state.kit = k; saveState();
   document.querySelectorAll('.kit').forEach(el => el.classList.toggle('on', el.dataset.kit === k));
-  renderChordLabels();
   renderPads();
   renderConn();
 }
@@ -1359,13 +1292,6 @@ const PROG = [
   { name:'C',  bass:48, chord:[55,60,64,67] },
   { name:'G',  bass:43, chord:[55,59,62,67] },
 ];
-// Numb: F#m–D–A–E, те же струнные аккорды, что на пэдах
-const PROG_NUMB = [
-  { name:'F#m', bass:42, chord:[54,57,61,66] },
-  { name:'D',   bass:38, chord:[50,57,62,66] },
-  { name:'A',   bass:45, chord:[57,61,64,69] },
-  { name:'E',   bass:40, chord:[52,59,64,68] },
-];
 let beatOn = false, beatTimer = null, beatStep = 0, beatNextTime = 0, beatBarUi = -1;
 function setChordUi(bar){
   if (bar === beatBarUi) return;
@@ -1373,49 +1299,8 @@ function setChordUi(bar){
   const spans = $('chords').children;
   for (let i = 0; i < spans.length; i++) spans[i].classList.toggle('on', i === bar);
 }
-// «Бит» в наборе Numb: хук вступления + струнные + барабаны + бас (110 BPM, F#m–D–A–E)
-// Цикл — 64 шестнадцатых (4 такта). Шаг 0 — затакт хука (C# E C#), сильная доля F#m — на шаге 6.
-function numbBeatTick(){
-  const stepDur = 60 / BPM_NUMB / 4;
-  while (beatNextTime < actx.currentTime + 0.12){
-    const s = beatStep % 64;
-    const t = beatNextTime;
-    // синт-хук — по ноте на шаг, чтобы «Стоп» обрывал сразу
-    for (const [st, n, d] of NUMB_HOOK_STEPS){
-      if (s === st) numpHookNote(n, t, d * NUMB_BEAT, 0.95);
-    }
-    // струнные аккорды F#m–D–A–E в начале каждого такта
-    if (s === 6 || s === 22 || s === 38 || s === 54){
-      const ci = (s - 6) / 16;
-      numbPad(PROG_NUMB[ci].chord, t, 16 * stepDur, 0.95);
-      const barToShow = ci;
-      setTimeout(() => { if (beatOn) setChordUi(barToShow); }, Math.max(0, (t - actx.currentTime) * 1000));
-    }
-    // барабаны и бас — в сетке тактов (такт начинается на шаге 6); в самом первом затакте их нет
-    if (beatStep >= 6){
-      const pos = (s - 6 + 64) % 64;
-      const bar = Math.floor(pos / 16);
-      const bs = pos % 16;
-      const ch = PROG_NUMB[bar];
-      if (bs === 0 || bs === 8 || bs === 10) drumKick(t, 0.8);
-      if (bs === 4 || bs === 12) drumSnare(t, 0.62);
-      if (bs % 2 === 0) drumHat(t, bs % 4 === 2 ? 0.46 : 0.32, false);
-      if (bs === 14) drumHat(t, 0.4, true);
-      if (beatStep === 6) drumCrash(t, 0.42);
-      if (bs % 2 === 0){
-        let note = ch.bass;
-        if (bs === 6 || bs === 14) note += 12;
-        if (bs === 8) note += 7;
-        playBass(note, 92, t, stepDur * 1.8);
-      }
-    }
-    beatStep++;
-    beatNextTime += stepDur;
-  }
-}
 function beatTick(){
   if (!beatOn || !actx) return;
-  if (state.kit === 'numb'){ numbBeatTick(); return; }
   const stepDur = 60 / BPM / 4;
   while (beatNextTime < actx.currentTime + 0.12){
     const s = beatStep % 16;
@@ -1563,7 +1448,7 @@ function renderConn(){
     hint.textContent = 'На этом устройстве нет Bluetooth — играй по экрану.';
     hint.classList.add('show', 'warn');
   } else if (state.kit === 'numb'){
-    hint.textContent = '🎵 Numb (Linkin Park): пэд 1 — хук вступления целиком (тап — один раз, держишь — повтор), 2–3 — половинки хука, 4 — аккорды F#m–D–A–E, 5–8 — струнные. «▶ Бит» — хук с барабанами и басом.';
+    hint.textContent = '🎵 Numb (Linkin Park): пэды 1–4 — ноты синт-хука из вступления (C#, E, G#, A), пэды 5–8 — струнные аккорды F#m, D, A, E. Клавиши работают как обычно.';
     hint.classList.add('show');
   } else if (state.kit === 'song'){
     hint.textContent = '🎵 Пэды 1–4 — аккорды: нажми или держи. Пэды 5–8 — барабаны. «▶ Бит» — полная подложка.';
@@ -1582,7 +1467,7 @@ function onNativeStatus(st, name){
     let changed = false;
     if (held.midi.size){ held.midi.clear(); changed = true; }
     if (changed){ recomputeKeys(); releaseAllKeys(); }
-    if (pulses.size || numbLoops.size){
+    if (pulses.size){
       stopAllPulses();
       for (let i = 0; i < 8; i++) padEls[i].classList.remove('active');
     }
@@ -1654,7 +1539,6 @@ function bindWebMidi(){
    ============================================================ */
 buildPads();
 buildKits();
-renderChordLabels();
 buildPiano();
 bindPianoTouch();
 
