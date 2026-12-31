@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Пэд-Лаб — скачать APK для SMK25V2</title>
+<meta name="description" content="Пэд-Лаб — Android-приложение для MIDI-клавиатуры M-VAVE SMK25V2: Bluetooth MIDI, 8 программируемых пэдов, 25 клавиш, пианино / орган / синтпоп.">
+<meta property="og:title" content="Пэд-Лаб — скачать APK">
+<meta property="og:description" content="Синт для телефона к клавиатуре M-VAVE SMK25V2: Bluetooth MIDI, пэды, пианино, орган, синтпоп.">
+<meta property="og:type" content="website">
+<style>
+  :root{
+    --bg:#0b0d12; --card:#141a27; --card2:#1a2132; --line:rgba(255,255,255,.10);
+    --text:#f1f4fb; --muted:#8f9ab0; --teal:#2dd4bf; --sky:#38bdf8; --indigo:#818cf8;
+    --violet:#a78bfa; --pink:#f472b6; --amber:#fbbf24;
+    --sans:"Segoe UI Variable Display","Segoe UI",Roboto,system-ui,-apple-system,sans-serif;
+    --mono:"Cascadia Mono","Consolas",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:var(--sans); color:var(--text); line-height:1.55;
+    background:
+      radial-gradient(900px 520px at 88% -8%, rgba(167,139,250,.24), transparent 62%),
+      radial-gradient(800px 520px at -5% 5%, rgba(45,212,191,.17), transparent 60%),
+      var(--bg);
+    min-height:100vh;
+  }
+  a{color:inherit}
+  .wrap{max-width:1080px;margin:0 auto;padding:22px 20px 60px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:34px}
+  .brand{display:flex;align-items:center;gap:11px;text-decoration:none}
+  .logo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:22px;
+    background:linear-gradient(135deg,rgba(45,212,191,.28),rgba(167,139,250,.34));border:1px solid var(--line)}
+  .brand b{font-size:18px;letter-spacing:.2px}
+  header nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  header nav a{font-size:13px;text-decoration:none;color:#c8d1e2;padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03)}
+  header nav a:hover{border-color:rgba(45,212,191,.55);color:#fff}
+
+  .hero{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:36px;align-items:center;margin-bottom:44px}
+  @media (max-width:880px){.hero{grid-template-columns:1fr;gap:26px}}
+  .badges{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .badge{font-size:11.5px;font-weight:700;letter-spacing:.04em;padding:5px 10px;border-radius:999px;
+    border:1px solid var(--line);background:rgba(255,255,255,.04);color:#cbd5e8}
+  .badge.t{border-color:rgba(45,212,191,.5);color:#b9fff5;background:rgba(45,212,191,.1)}
+  .badge.v{border-color:rgba(167,139,250,.5);color:#e5d9ff;background:rgba(167,139,250,.12)}
+  h1{font-size:clamp(30px,5vw,46px);line-height:1.08;margin:0 0 14px;letter-spacing:-.01em}
+  h1 span{background:linear-gradient(90deg,var(--teal),var(--sky) 45%,var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{color:#bac5d8;font-size:16px;max-width:560px;margin:0 0 24px}
+  .cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+  .btn{
+    display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-weight:800;font-size:17px;
+    padding:15px 24px;border-radius:16px;color:#06211d;
+    background:linear-gradient(135deg,#5eead4,#2dd4bf 55%,#38bdf8);
+    box-shadow:0 14px 34px rgba(45,212,191,.32), inset 0 1px 0 rgba(255,255,255,.45);
+    transition:transform .12s, box-shadow .12s;
+  }
+  .btn:hover{transform:translateY(-2px);box-shadow:0 18px 40px rgba(45,212,191,.4), inset 0 1px 0 rgba(255,255,255,.45)}
+  .btn.ghost{background:rgba(255,255,255,.04);color:#e8edf7;border:1px solid var(--line);box-shadow:none;font-size:14px;padding:13px 18px}
+  .btn.ghost:hover{border-color:rgba(255,255,255,.25)}
+  .meta{font-size:12.5px;color:var(--muted);margin:0}
+  .meta code{font-family:var(--mono);font-size:11.5px;color:#aab6cc;background:rgba(255,255,255,.05);padding:2px 6px;border-radius:6px}
+
+  /* phone mockup */
+  .phone{
+    width:min(330px,100%);margin:0 auto;border-radius:34px;padding:14px;position:relative;
+    background:linear-gradient(180deg,#232a3a,#0d1118);border:1px solid rgba(255,255,255,.13);
+    box-shadow:0 30px 70px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .screen{background:var(--bg);border-radius:24px;padding:13px 12px 12px;overflow:hidden}
+  .ph-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .ph-title{font-weight:800;font-size:15px}
+  .ph-pill{font-size:9.5px;font-weight:700;padding:4px 8px;border-radius:999px;background:rgba(45,212,191,.14);border:1px solid rgba(45,212,191,.5);color:#b8fff4}
+  .ph-kits{display:flex;gap:5px;margin-bottom:8px}
+  .ph-kit{flex:1;text-align:center;font-size:9px;font-weight:700;padding:5px 2px;border-radius:8px;border:1px solid var(--line);color:var(--muted)}
+  .ph-kit.on{color:#fff;border-color:rgba(45,212,191,.6);background:rgba(45,212,191,.16)}
+  .ph-pads{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+  .ph-pad{height:46px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    font-size:8px;font-weight:800;border:1.5px solid var(--pc);background:linear-gradient(160deg,rgba(255,255,255,.09),rgba(255,255,255,.02))}
+  .ph-pad i{font-style:normal;font-size:15px;line-height:1}
+  .ph-pad.hit{background:var(--pc);color:#0b0d12}
+  .ph-tools{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+  .ph-btn{font-size:8.5px;font-weight:800;padding:6px 8px;border-radius:8px;border:1px solid var(--line);color:#dfe6f5}
+  .ph-btn.p{background:rgba(167,139,250,.24);border-color:rgba(167,139,250,.65);color:#efe8ff}
+  .ph-btn.m{background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.55);color:#ffe9b5}
+  .ph-chords{margin-left:auto;display:flex;gap:3px}
+  .ph-chords b{font-size:7.5px;padding:3px 4px;border-radius:5px;background:rgba(255,255,255,.05);color:#6c7790}
+  .ph-chords b.on{background:var(--teal);color:#06211d}
+  .ph-timbres{display:flex;gap:5px;margin-bottom:7px}
+  .ph-tim{flex:1;text-align:center;font-size:8px;font-weight:800;padding:5px 2px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .ph-tim.on{color:#c6fff6;border-color:rgba(45,212,191,.7);background:rgba(45,212,191,.16)}
+  .ph-keys{position:relative;display:flex;height:74px;background:#07090d;border-radius:10px;padding:4px;border:1px solid var(--line)}
+  .ph-w{flex:1;margin:0 .6px;border-radius:2px 2px 5px 5px;background:linear-gradient(180deg,#f7f8fc,#cfd4e1)}
+  .ph-w.on{background:linear-gradient(180deg,#b8fff3,#20b3a2)}
+  .ph-b{position:absolute;top:4px;width:5.5%;height:58%;border-radius:2px 2px 4px 4px;background:linear-gradient(180deg,#2b3140,#05070b);box-shadow:0 2px 0 #000}
+
+  /* feature cards */
+  h2{font-size:23px;margin:0 0 6px;letter-spacing:-.01em}
+  .section-sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:34px}
+  @media (max-width:880px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:560px){.grid{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,rgba(255,255,255,.025),transparent 45%),var(--card);border:1px solid var(--line);border-radius:18px;padding:17px 17px 15px}
+  .card .ic{font-size:23px;line-height:1;margin-bottom:9px}
+  .card h3{margin:0 0 5px;font-size:15px}
+  .card p{margin:0;color:#a7b2c6;font-size:13px}
+
+  /* steps */
+  .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:36px}
+  @media (max-width:880px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:520px){.steps{grid-template-columns:1fr}}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px}
+  .step .n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:9px;font-weight:800;font-size:13px;
+    color:#06211d;background:linear-gradient(135deg,#5eead4,#38bdf8);margin-bottom:9px}
+  .step h4{margin:0 0 4px;font-size:14px}
+  .step p{margin:0;color:#a7b2c6;font-size:12.5px}
+  .step code{font-family:var(--mono);font-size:11.5px;color:#cfe3ff;background:rgba(255,255,255,.06);padding:1px 5px;border-radius:5px}
+
+  .note{background:rgba(251,191,36,.07);border:1px solid rgba(251,191,36,.28);border-radius:16px;padding:14px 16px;color:#f6e4bd;font-size:13px;margin-bottom:32px}
+  .note b{color:#fff2d2}
+  footer{border-top:1px solid var(--line);padding-top:18px;display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;color:var(--muted);font-size:12.5px}
+  footer a{color:#c9d4e8;text-decoration:none;border-bottom:1px dotted rgba(255,255,255,.25)}
+  footer a:hover{color:#fff}
+  details{margin-top:10px;font-size:12px;color:var(--muted)}
+  details summary{cursor:pointer}
+  details code{font-family:var(--mono);font-size:11px;word-break:break-all;color:#aab6cc}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="./"><span class="logo">🎹</span><b>Пэд-Лаб</b></a>
+    <nav>
+      <a href="https://github.com/catsmile/piano">GitHub</a>
+      <a href="https://github.com/catsmile/piano/releases/latest">Релизы</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div>
+      <div class="badges">
+        <span class="badge t">Android 8.0+</span>
+        <span class="badge v">v1.0</span>
+        <span class="badge">2,6 МБ</span>
+        <span class="badge">Bluetooth MIDI</span>
+      </div>
+      <h1>Клавиатура, которая <span>звучит из телефона</span></h1>
+      <p class="lead">
+        «Пэд-Лаб» — маленькое Android-приложение для MIDI-клавиатуры <b>M-VAVE SMK25V2</b>.
+        Телефон подключается к ней по Bluetooth, сам синтезирует звук и показывает крупные кнопки,
+        с которыми справится десятилетний ребёнок: 8 пэдов, 25 клавиш, пианино, орган, синтпоп
+        и весёлая подложка «Бит».
+      </p>
+      <div class="cta">
+        <a class="btn" href="https://github.com/catsmile/piano/releases/latest/download/pianolab-kid.apk" download>⬇ Скачать APK</a>
+        <a class="btn ghost" href="https://github.com/catsmile/piano">Исходный код →</a>
+      </div>
+      <p class="meta">Скачивание с GitHub Releases · последняя версия · <code>pianolab-kid.apk</code></p>
+      <details>
+        <summary>Контрольная сумма SHA-256 (v1.0)</summary>
+        <code>9927D78A36566A2CA78295BBCC3EE00CB0147E75563D460FFFB46E276C603CB3</code>
+      </details>
+    </div>
+
+    <div class="phone" aria-hidden="true">
+      <div class="screen">
+        <div class="ph-head">
+          <div class="ph-title">🎹 Пэд-Лаб</div>
+          <div class="ph-pill">✅ SMK25</div>
+        </div>
+        <div class="ph-kits">
+          <div class="ph-kit">🥁 Барабаны</div>
+          <div class="ph-kit on">🎹 Песня</div>
+          <div class="ph-kit">🎼 Аккорды</div>
+        </div>
+        <div class="ph-pads">
+          <div class="ph-pad" style="--pc:#2dd4bf"><i>🎹</i>Пульс Am</div>
+          <div class="ph-pad" style="--pc:#38bdf8"><i>🎹</i>Пульс F</div>
+          <div class="ph-pad" style="--pc:#818cf8"><i>🎹</i>Пульс C</div>
+          <div class="ph-pad hit" style="--pc:#a78bfa"><i>🎹</i>Пульс G</div>
+          <div class="ph-pad" style="--pc:#f472b6"><i>🥁</i>Бочка</div>
+          <div class="ph-pad" style="--pc:#fb7185"><i>🪘</i>Малый</div>
+          <div class="ph-pad" style="--pc:#fb923c"><i>✨</i>Хэт</div>
+          <div class="ph-pad" style="--pc:#facc15"><i>👏</i>Клэп</div>
+        </div>
+        <div class="ph-tools">
+          <div class="ph-btn p">▶ Бит</div>
+          <div class="ph-btn m">✨ Волшебные</div>
+          <div class="ph-chords"><b class="on">Am</b><b>F</b><b>C</b><b>G</b></div>
+        </div>
+        <div class="ph-timbres">
+          <div class="ph-tim on">🎹 Пианино</div>
+          <div class="ph-tim">🎼 Орган</div>
+          <div class="ph-tim">⚡ Синтпоп</div>
+        </div>
+        <div class="ph-keys">
+          <div class="ph-w"></div><div class="ph-w on"></div><div class="ph-w"></div><div class="ph-w"></div>
+          <div class="ph-w"></div><div class="ph-w on"></div><div class="ph-w"></div><div class="ph-w"></div>
+          <div class="ph-w"></div><div class="ph-w"></div><div class="ph-w on"></div>
+          <div class="ph-b" style="left:11%"></div><div class="ph-b" style="left:21%"></div>
+          <div class="ph-b" style="left:40%"></div><div class="ph-b" style="left:50%"></div>
+          <div class="ph-b" style="left:60%"></div><div class="ph-b" style="left:78%"></div><div class="ph-b" style="left:88%"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <h2>Что умеет</h2>
+  <p class="section-sub">Всё звучание синтезируется на телефоне — никаких чужих сэмплов и интернета.</p>
+  <div class="grid">
+    <div class="card"><div class="ic">🥁</div><h3>8 пэдов и 3 набора</h3><p>«Барабаны», «Песня» и «Аккорды» переключаются одной кнопкой. Пэды клавиатуры работают как на устройстве.</p></div>
+    <div class="card"><div class="ic">✏️</div><h3>Пэды программируются</h3><p>Нажми ✏️, выбери пэд и назначь ему звук: барабаны, пульс-аккорды, бас. Настройка сохраняется в телефоне.</p></div>
+    <div class="card"><div class="ic">🎹</div><h3>25 клавиш, 3 тембра</h3><p>Пианино с физической моделью струн, аддитивный орган и яркий синтпоп. Переключение — одним касанием.</p></div>
+    <div class="card"><div class="ic">✨</div><h3>Волшебные ноты</h3><p>Любая клавиша защёлкивается в ля-минор (белые клавиши) — ребёнок не сыграет «мимо».</p></div>
+    <div class="card"><div class="ic">🎵</div><h3>Кнопка «Бит»</h3><p>Оригинальная подложка Am–F–C–G: барабаны, бас и пульс аккордов. Просто жми и играй сверху.</p></div>
+    <div class="card"><div class="ic">📡</div><h3>Bluetooth MIDI</h3><p>Никаких проводов и драйверов: телефон сам находит клавиатуру по BLE MIDI и показывает статус подключения.</p></div>
+  </div>
+
+  <h2>Как установить и подключить</h2>
+  <p class="section-sub">Минимум действий — один раз.</p>
+  <div class="steps">
+    <div class="step"><div class="n">1</div><h4>Скачай APK</h4><p>Нажми «Скачать APK» на телефоне и открой файл. Разреши установку из неизвестных источников.</p></div>
+    <div class="step"><div class="n">2</div><h4>Включи BLE на клавиатуре</h4><p>Зажми кнопку <code>BT</code> на SMK25V2, пока индикатор не начнёт мигать.</p></div>
+    <div class="step"><div class="n">3</div><h4>Открой «Пэд-Лаб»</h4><p>Включи Bluetooth на телефоне и разреши приложению доступ (на Android 11 и ниже — ещё геолокацию).</p></div>
+    <div class="step"><div class="n">4</div><h4>Играй</h4><p>В шапке появится <code>✅ SMK25</code>. Бей по пэдам и клавишам — или играй прямо по экрану.</p></div>
+  </div>
+
+  <div class="note">
+    <b>Это APK вне Google Play.</b> Браузер может показать предупреждение о файле — это нормально: исходный код открыт
+    на <a href="https://github.com/catsmile/piano" style="color:#fff">GitHub</a>, а звуки синтезируются приложением,
+    без сэмплов Linkin Park. Если клавиатура не находится — зажми <b>BT</b> ещё раз и нажми статус в шапке.
+    Внизу приложения есть встроенный MIDI-лог (тап по подписи) — видно, какие байты приходят с клавиатуры.
+  </div>
+
+  <footer>
+    <div>© 2026 Dmitry Kozhemyachenko · <a href="https://github.com/catsmile/piano">catsmile/piano</a></div>
+    <div><a href="https://github.com/catsmile/piano/releases">Все релизы</a> · <a href="https://github.com/catsmile/piano/issues">Ошибки и идеи</a></div>
+  </footer>
+</div>
+</body>
+</html>

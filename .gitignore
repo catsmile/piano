@@ -1,0 +1,19 @@
+# Android/Gradle build output and local config
+phone-app/.gradle/
+phone-app/build/
+phone-app/app/build/
+phone-app/.kotlin/
+phone-app/local.properties
+phone-app/.idea/
+*.iml
+
+# Local vendor tools (not redistributed in repo)
+tools/
+
+# APK is distributed via GitHub Releases, not in git history
+*.apk
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+*.log

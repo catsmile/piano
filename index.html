@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piano Lab — Web MIDI полигон</title>
+<style>
+  :root{
+    --bg:#0b0d12; --card:#12161f; --card2:#171c28; --line:rgba(255,255,255,.08);
+    --text:#e8ecf4; --muted:#8891a3; --teal:#35d0ba; --violet:#a970ff; --amber:#ffb454; --red:#ff5d6c;
+    --mono:"Cascadia Mono","Consolas","SFMono-Regular",monospace;
+    --sans:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    font-family:var(--sans); color:var(--text);
+    background:
+      radial-gradient(1000px 500px at 85% -10%, rgba(169,112,255,.16), transparent 60%),
+      radial-gradient(900px 500px at 0% 0%, rgba(53,208,186,.12), transparent 55%),
+      var(--bg);
+    min-height:100vh;
+  }
+  button,select,input{font:inherit;color:inherit}
+  .app{max-width:1420px;margin:0 auto;padding:18px 22px 44px}
+
+  /* ---------- header ---------- */
+  header{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:18px}
+  .brand{display:flex;align-items:center;gap:12px;margin-right:auto}
+  .logo{
+    width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:22px;
+    background:linear-gradient(135deg,rgba(53,208,186,.25),rgba(169,112,255,.28));
+    border:1px solid var(--line); color:var(--teal);
+  }
+  h1{font-size:20px;margin:0;letter-spacing:.2px}
+  .sub{font-size:12px;color:var(--muted);margin-top:1px}
+  .pill{
+    display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;
+    background:var(--card);border:1px solid var(--line);font-size:13px;white-space:nowrap;
+  }
+  .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 3px rgba(136,145,163,.15)}
+  .pill.ok .dot{background:var(--teal);box-shadow:0 0 0 3px rgba(53,208,186,.18),0 0 12px var(--teal)}
+  .pill.err .dot{background:var(--red);box-shadow:0 0 0 3px rgba(255,93,108,.18)}
+  .pill.warn .dot{background:var(--amber);box-shadow:0 0 0 3px rgba(255,180,84,.18)}
+  .pill select{background:transparent;border:0;outline:0;max-width:190px;font-size:13px}
+  .pill select option{background:#171c28}
+  .ctrl{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
+  .ctrl select,.ctrl input[type=range]{accent-color:var(--teal)}
+  .ctrl select{
+    background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px;
+    font-size:13px;color:var(--text);outline:0;
+  }
+  .ctrl input[type=range]{width:110px}
+
+  /* ---------- layout ---------- */
+  main{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:16px;align-items:start}
+  @media (max-width:1020px){ main{grid-template-columns:1fr} }
+  .card{background:linear-gradient(180deg,rgba(255,255,255,.02),transparent 40%),var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:0 18px 40px rgba(0,0,0,.28)}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0 0 10px;display:flex;align-items:center;justify-content:space-between;font-weight:600}
+
+  /* ---------- piano ---------- */
+  .piano-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+  .now{font-size:15px;font-weight:600;min-height:22px}
+  .now .note{color:var(--teal);font-family:var(--mono);margin-right:8px}
+  .hint{font-size:12px;color:var(--muted)}
+  .piano-wrap{overflow-x:auto;padding:4px 2px 8px}
+  .piano{
+    position:relative;display:flex;height:clamp(150px,19vw,230px);min-width:760px;
+    background:#0a0c11;border-radius:14px;padding:6px 6px 6px;border:1px solid var(--line);
+    box-shadow:inset 0 0 40px rgba(0,0,0,.55); touch-action:none; user-select:none; -webkit-user-select:none;
+  }
+  .key{position:relative;cursor:pointer;transition:background .05s linear}
+  .key.white{
+    flex:1;margin:0 1px;border-radius:3px 3px 8px 8px;z-index:1;
+    background:linear-gradient(180deg,#f6f7fb 0%,#e7eaf2 78%,#cfd4e0 100%);
+    box-shadow:inset 0 -6px 0 rgba(0,0,0,.10), 0 2px 0 rgba(0,0,0,.45);
+  }
+  .key.white .lbl{position:absolute;left:0;right:0;bottom:7px;text-align:center;font-size:9.5px;color:#7b8396;font-family:var(--mono);pointer-events:none}
+  .key.white.active{background:linear-gradient(180deg,#b9fff4 0%,#5fe6d4 75%,#2bb9a8 100%);box-shadow:inset 0 -6px 0 rgba(0,0,0,.12), 0 0 22px rgba(53,208,186,.55)}
+  .key.black{
+    position:absolute;top:6px;height:61%;border-radius:2px 2px 6px 6px;z-index:2;
+    background:linear-gradient(180deg,#2b3140 0%,#12151d 70%,#05070b 100%);
+    box-shadow:0 3px 0 #000, 0 5px 10px rgba(0,0,0,.6), inset 0 -2px 2px rgba(255,255,255,.06);
+  }
+  .key.black.active{background:linear-gradient(180deg,#39e0cb 0%,#14998a 70%,#0c695f 100%);box-shadow:0 0 20px rgba(53,208,186,.7)}
+  .key.held{outline:1px solid rgba(255,255,255,.25)}
+
+  .transport{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .btn{
+    display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:11px;cursor:pointer;
+    background:var(--card2);border:1px solid var(--line);font-size:13px;transition:.15s;white-space:nowrap;
+  }
+  .btn:hover:not(:disabled){border-color:rgba(255,255,255,.22);transform:translateY(-1px)}
+  .btn:disabled{opacity:.38;cursor:default;transform:none}
+  .btn.rec{color:#ffd7db;border-color:rgba(255,93,108,.4)}
+  .btn.rec.on{background:rgba(255,93,108,.2);border-color:var(--red);color:#fff;box-shadow:0 0 18px rgba(255,93,108,.35)}
+  .btn.demo{color:#e7dcff;border-color:rgba(169,112,255,.4)}
+  .btn.demo.on{background:rgba(169,112,255,.22);border-color:var(--violet)}
+  .muted{color:var(--muted);font-size:12px}
+  .transport .muted{margin-left:4px}
+
+  /* ---------- side ---------- */
+  .side{display:flex;flex-direction:column;gap:16px}
+  .pads{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .pad{
+    height:56px;border-radius:11px;display:grid;place-items:center;font-size:11px;font-weight:600;
+    border:1.5px solid rgba(53,208,186,.42);color:rgba(53,208,186,.85);
+    background:radial-gradient(circle at 50% 35%,rgba(53,208,186,.10),rgba(53,208,186,.02));
+    transition:.08s; letter-spacing:.03em;
+  }
+  .pad:nth-child(n+5){border-color:rgba(169,112,255,.45);color:rgba(190,150,255,.9);background:radial-gradient(circle at 50% 35%,rgba(169,112,255,.12),rgba(169,112,255,.02))}
+  .pad.active{border-color:#7ff5e4;color:#04231f;background:linear-gradient(180deg,#6ff0dd,#1fb7a5);box-shadow:0 0 18px rgba(53,208,186,.55)}
+  .pad:nth-child(n+5).active{border-color:#d6b8ff;color:#1a0b33;background:linear-gradient(180deg,#c9a5ff,#8f5cf0);box-shadow:0 0 18px rgba(169,112,255,.55)}
+
+  .ccs{display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:auto;padding-right:2px}
+  .cc-row{display:grid;grid-template-columns:78px 1fr 34px;align-items:center;gap:8px;font-size:11.5px}
+  .cc-name{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono)}
+  .cc-track{height:7px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden}
+  .cc-fill{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,var(--teal),var(--violet));transition:width .06s linear}
+  .cc-val{text-align:right;font-family:var(--mono);color:var(--text)}
+  .cc-row.sustain .cc-fill{background:var(--amber)}
+  .cc-row.sustain.on .cc-name{color:var(--amber)}
+
+  .log{display:flex;flex-direction:column;gap:3px;height:190px;overflow:auto;font-family:var(--mono);font-size:11px;line-height:1.45;padding-right:4px}
+  .log .row{display:flex;gap:8px;white-space:nowrap}
+  .log .t{color:#5c6477;flex:none}
+  .log .m{color:#cfd6e6}
+  .log .m.on{color:var(--teal)} .log .m.off{color:#ff9aa5} .log .m.cc{color:#cbb2ff}
+  .mini{background:none;border:0;color:var(--muted);cursor:pointer;font-size:10.5px;padding:0;text-transform:none;letter-spacing:0}
+  .mini:hover{color:var(--text)}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:99px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo">♬</div>
+      <div>
+        <h1>Piano Lab</h1>
+        <div class="sub">Web MIDI · Web Audio · без установки</div>
+      </div>
+    </div>
+    <div class="pill" id="midiPill"><span class="dot"></span><span id="midiLabel">Ищу MIDI-устройство…</span></div>
+    <label class="ctrl">Тембр
+      <select id="timbre">
+        <option value="ep">Электро-пиано</option>
+        <option value="organ">Орган</option>
+        <option value="synth">Синт-лид</option>
+        <option value="pad">Пэд</option>
+      </select>
+    </label>
+    <label class="ctrl">Громкость <input type="range" id="volume" min="0" max="100" value="72"></label>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="piano-head">
+        <div class="now" id="nowPlaying"><span class="muted">Нажмите клавишу или сыграйте ноту</span></div>
+        <div class="hint">Клавиатура: A W S E D F T G Y H U J K O L P ; ' · Z / X — октава · колесо/пэды/крутилки тоже работают</div>
+      </div>
+      <div class="piano-wrap"><div class="piano" id="piano"></div></div>
+      <div class="transport">
+        <button class="btn rec" id="recBtn">● Запись</button>
+        <button class="btn" id="stopBtn" disabled>■ Стоп</button>
+        <button class="btn" id="playBtn" disabled>▶ Играть</button>
+        <button class="btn" id="exportBtn" disabled>↓ .mid</button>
+        <button class="btn demo" id="demoBtn">♪ Демо</button>
+        <span class="muted" id="recInfo"></span>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <h2>Пэды <span class="muted" style="font-weight:400;letter-spacing:0;text-transform:none">ноты C2–G2</span></h2>
+        <div class="pads" id="pads"></div>
+      </section>
+      <section class="card">
+        <h2>Контроллеры</h2>
+        <div class="ccs" id="ccs"><div class="muted">Покрутите ручки, нажмите педаль или подвиньте колёса…</div></div>
+      </section>
+      <section class="card">
+        <h2>MIDI-поток <button class="mini" id="clearLog">очистить</button></h2>
+        <div class="log" id="log"></div>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ============================================================
+   Константы / утилиты
+   ============================================================ */
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteName = n => NOTE_NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* ============================================================
+   Звук (Web Audio)
+   ============================================================ */
+let ctx = null, master = null;
+let currentTimbre = 'ep';
+let volume = 0.72;
+let bend = 0;                 // полутоны
+const voices = new Map();     // midi note -> voice
+let sustainOn = false;
+
+const TIMBRES = {
+  ep: { kind:'partials', partials:[
+        {ratio:1, type:'sine',     gain:0.95, attack:0.004, decay:2.6, release:0.22},
+        {ratio:2, type:'sine',     gain:0.20, attack:0.002, decay:0.45, release:0.12},
+        {ratio:3, type:'sine',     gain:0.07, attack:0.002, decay:0.30, release:0.10},
+        {ratio:4.01,type:'sine',   gain:0.09, attack:0.001, decay:0.12, release:0.08},
+        {ratio:7, type:'triangle', gain:0.03, attack:0.001, decay:3.2, release:0.20},
+      ]},
+  organ: { kind:'partials', partials:[
+        {ratio:1, type:'sine', gain:0.75, attack:0.012, decay:0, release:0.09},
+        {ratio:2, type:'sine', gain:0.42, attack:0.012, decay:0, release:0.09},
+        {ratio:3, type:'sine', gain:0.22, attack:0.012, decay:0, release:0.08},
+        {ratio:4, type:'sine', gain:0.16, attack:0.012, decay:0, release:0.08},
+        {ratio:6, type:'sine', gain:0.08, attack:0.012, decay:0, release:0.07},
+        {ratio:8, type:'sine', gain:0.05, attack:0.012, decay:0, release:0.06},
+      ]},
+  synth: { kind:'filter', oscs:[
+        {ratio:1, type:'sawtooth', detune:-7, gain:0.42},
+        {ratio:1, type:'sawtooth', detune: 7, gain:0.42},
+        {ratio:0.5, type:'square', detune:0, gain:0.14},
+      ], attack:0.006, decay:0.35, sustain:0.68, release:0.22, cutoff:2600, cutoffEnd:700, q:3.5 },
+  pad: { kind:'filter', oscs:[
+        {ratio:1, type:'triangle', detune:-9, gain:0.5},
+        {ratio:1, type:'sawtooth', detune: 9, gain:0.16},
+        {ratio:2, type:'sine', detune: 0, gain:0.12},
+      ], attack:0.38, decay:0, sustain:0.85, release:1.1, cutoff:1300, cutoffEnd:900, q:1.2 },
+};
+
+function ensureAudio(){
+  if (!ctx){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = volGain(volume);
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 22; comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.22;
+    master.connect(comp); comp.connect(ctx.destination);
+  }
+  if (ctx.state === 'suspended') ctx.resume();
+}
+function volGain(v){ return Math.pow(v, 1.7) * 0.9; }
+
+function voiceFreq(note){ return 440 * Math.pow(2, (note - 69 + bend) / 12); }
+
+function synthNoteOn(note, vel = 100){
+  ensureAudio();
+  if (voices.has(note)) releaseVoice(voices.get(note), 0.03, true);
+  const t = ctx.currentTime;
+  const cfg = TIMBRES[currentTimbre];
+  const f0 = voiceFreq(note);
+  const vg = 0.14 + 0.86 * Math.pow(vel / 127, 1.55);
+  const out = ctx.createGain();
+  out.gain.value = vg;
+  out.connect(master);
+  const voice = { note, out, oscs: [], parts: [], sustained: false, released: false, timbre: currentTimbre };
+
+  if (cfg.kind === 'partials'){
+    for (const p of cfg.partials){
+      const osc = ctx.createOscillator();
+      osc.type = p.type;
+      osc.frequency.value = f0 * p.ratio;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(Math.max(0.0002, p.gain), t + p.attack);
+      if (p.decay > 0) g.gain.exponentialRampToValueAtTime(0.0006, t + p.attack + p.decay);
+      osc.connect(g); g.connect(out);
+      osc.start(t);
+      voice.oscs.push({ osc, ratio: p.ratio });
+      voice.parts.push({ g, base: Math.max(0.0002, p.gain), decay: p.decay, release: p.release, held: p.decay === 0, attackEnd: t + p.attack });
+    }
+  } else {
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass'; filter.Q.value = cfg.q;
+    filter.frequency.setValueAtTime(cfg.cutoff, t);
+    filter.frequency.exponentialRampToValueAtTime(cfg.cutoffEnd, t + Math.max(0.25, cfg.decay || 1.5));
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(1, t + cfg.attack);
+    if (cfg.decay > 0) g.gain.exponentialRampToValueAtTime(Math.max(0.0002, cfg.sustain), t + cfg.attack + cfg.decay);
+    filter.connect(g); g.connect(out);
+    for (const o of cfg.oscs){
+      const osc = ctx.createOscillator();
+      osc.type = o.type;
+      osc.frequency.value = f0 * o.ratio;
+      osc.detune.value = o.detune;
+      const og = ctx.createGain(); og.gain.value = o.gain;
+      osc.connect(og); og.connect(filter);
+      osc.start(t);
+      voice.oscs.push({ osc, ratio: o.ratio });
+    }
+    voice.parts.push({ g, base: 1, release: cfg.release, held: true, filter });
+  }
+  voices.set(note, voice);
+}
+
+function releaseVoice(v, rel, fast=false){
+  if (v.released) return;
+  v.released = true;
+  const t = ctx.currentTime;
+  const r = Math.max(0.02, rel);
+  for (const p of v.parts){
+    try {
+      p.g.gain.cancelScheduledValues(t);
+      p.g.gain.setValueAtTime(Math.max(0.0001, p.g.gain.value), t);
+      p.g.gain.exponentialRampToValueAtTime(0.0001, t + r);
+    } catch(e){}
+  }
+  for (const o of v.oscs){
+    try { o.osc.stop(t + r + 0.05); } catch(e){}
+  }
+  setTimeout(() => {
+    try { v.out.disconnect(); } catch(e){}
+    if (voices.get(v.note) === v) voices.delete(v.note);
+  }, (r + 0.12) * 1000);
+}
+
+function synthNoteOff(note){
+  const v = voices.get(note);
+  if (!v || v.released) return;
+  if (sustainOn){ v.sustained = true; return; }
+  const cfg = TIMBRES[v.timbre];
+  const rel = cfg.kind === 'partials' ? Math.max(...cfg.partials.map(p => p.release)) : cfg.release;
+  releaseVoice(v, rel);
+}
+
+function releaseSustained(){
+  for (const v of [...voices.values()]){
+    if (v.sustained && !v.released){
+      const cfg = TIMBRES[v.timbre];
+      const rel = cfg.kind === 'partials' ? Math.max(...cfg.partials.map(p => p.release)) : cfg.release;
+      releaseVoice(v, rel);
+    }
+  }
+}
+
+function allNotesOff(){
+  for (const v of [...voices.values()]) releaseVoice(v, 0.06, true);
+  sustainOn = false;
+}
+
+function updateBend(){
+  for (const v of voices.values()){
+    if (v.released) continue;
+    const f = voiceFreq(v.note);
+    for (const o of v.oscs) o.osc.frequency.value = f * o.ratio;
+  }
+}
+
+/* ============================================================
+   Визуал: клавиатура, пэды, now playing
+   ============================================================ */
+const LOW = 36, HIGH = 96; // C2..C7
+const whiteSemis = new Set([0,2,4,5,7,9,11]);
+const keyEls = new Map();
+const visualCount = new Map(); // note -> count pressed (визуально)
+const padEls = [];
+const PAD_NOTES = [40,41,42,43,36,37,38,39];
+
+function buildPiano(){
+  const piano = $('piano');
+  const whites = [];
+  for (let n = LOW; n <= HIGH; n++) if (whiteSemis.has(n % 12)) whites.push(n);
+  const wCount = whites.length;
+  const whiteW = 100 / wCount;
+  const blackW = whiteW * 0.62;
+
+  for (let n = LOW; n <= HIGH; n++){
+    const semi = ((n % 12) + 12) % 12;
+    const el = document.createElement('div');
+    el.dataset.note = n;
+    if (whiteSemis.has(semi)){
+      el.className = 'key white';
+      if (semi === 0){ const l = document.createElement('span'); l.className = 'lbl'; l.textContent = noteName(n); el.appendChild(l); }
+      piano.appendChild(el);
+    } else {
+      el.className = 'key black';
+      // индекс ближайшей белой клавиши слева
+      let leftWhiteCount = 0;
+      for (let m = LOW; m < n; m++) if (whiteSemis.has(m % 12)) leftWhiteCount++;
+      const left = leftWhiteCount * whiteW - blackW / 2;
+      el.style.left = left + '%';
+      el.style.width = blackW + '%';
+      piano.appendChild(el);
+    }
+    keyEls.set(n, el);
+  }
+}
+
+function buildPads(){
+  const wrap = $('pads');
+  for (let i = 0; i < 8; i++){
+    const d = document.createElement('div');
+    d.className = 'pad'; d.textContent = 'PAD ' + (i + 1);
+    wrap.appendChild(d); padEls.push(d);
+  }
+}
+
+function refreshNow(){
+  const now = $('nowPlaying');
+  const active = [...visualCount.entries()].filter(([,c]) => c > 0).map(([n]) => n).sort((a,b)=>a-b);
+  if (!active.length){ now.innerHTML = '<span class="muted">Нажмите клавишу или сыграйте ноту</span>'; return; }
+  now.innerHTML = active.map(n => `<span class="note">${noteName(n)}</span>`).join('');
+}
+
+function pressVisual(note){
+  const c = (visualCount.get(note) || 0) + 1;
+  visualCount.set(note, c);
+  if (c === 1){
+    const el = keyEls.get(note); if (el) el.classList.add('active');
+    const pi = PAD_NOTES.indexOf(note);
+    if (pi >= 0) padEls[pi].classList.add('active');
+    refreshNow();
+  }
+}
+function releaseVisual(note){
+  const c = (visualCount.get(note) || 0) - 1;
+  if (c <= 0){
+    visualCount.delete(note);
+    const el = keyEls.get(note); if (el) el.classList.remove('active');
+    const pi = PAD_NOTES.indexOf(note);
+    if (pi >= 0) padEls[pi].classList.remove('active');
+    refreshNow();
+  } else visualCount.set(note, c);
+}
+
+/* ============================================================
+   Пользовательский ввод (MIDI / мышь / клавиатура ПК) + запись
+   ============================================================ */
+let recording = false, recStart = 0, recEvents = [];
+let playing = false, playTimers = [];
+
+function userNoteOn(note, vel){
+  pressVisual(note);
+  synthNoteOn(note, vel);
+  if (recording) recEvents.push({ t: performance.now() - recStart, type: 'on', note, vel: clamp(Math.round(vel), 1, 127) });
+}
+function userNoteOff(note){
+  releaseVisual(note);
+  synthNoteOff(note);
+  if (recording) recEvents.push({ t: performance.now() - recStart, type: 'off', note });
+}
+const scheduledActive = new Set();
+function playbackNoteOn(note, vel){ pressVisual(note); synthNoteOn(note, vel); scheduledActive.add(note); }
+function playbackNoteOff(note){ scheduledActive.delete(note); releaseVisual(note); synthNoteOff(note); }
+function releaseScheduled(){
+  for (const note of [...scheduledActive]){
+    scheduledActive.delete(note);
+    releaseVisual(note);
+    synthNoteOff(note);
+  }
+}
+
+/* --- MIDI --- */
+let midiAccess = null, activeInput = null;
+const ccRows = new Map();
+
+function setMidiPill(cls, text){
+  const pill = $('midiPill');
+  pill.className = 'pill ' + (cls || '');
+  $('midiLabel').textContent = text;
+}
+
+function midiInit(){
+  if (!navigator.requestMIDIAccess){
+    setMidiPill('err', 'Web MIDI не поддерживается — играйте мышью/клавишами');
+    return;
+  }
+  navigator.requestMIDIAccess({ sysex: false }).then(access => {
+    midiAccess = access;
+    bindInputs();
+    midiAccess.onstatechange = bindInputs;
+  }).catch(err => {
+    setMidiPill('err', 'Нет доступа к MIDI (' + (err && err.name || 'ошибка') + ') — мышью/клавишами можно играть');
+  });
+}
+
+function bindInputs(){
+  if (!midiAccess) return;
+  const inputs = [...midiAccess.inputs.values()];
+  const pref = inputs.find(i => /smk/i.test(i.name || '')) || inputs.find(i => i.state === 'connected') || inputs[0] || null;
+  if (activeInput !== pref){
+    if (activeInput) activeInput.onmidimessage = null;
+    activeInput = pref;
+    if (activeInput){
+      activeInput.onmidimessage = onMidiMessage;
+      setMidiPill('ok', 'MIDI: ' + (activeInput.name || 'устройство'));
+    } else {
+      setMidiPill('warn', 'MIDI: устройство не найдено');
+    }
+  }
+}
+
+function ccRow(key, label, opts = {}){
+  let row = ccRows.get(key);
+  if (!row){
+    const wrap = $('ccs');
+    const placeholder = wrap.querySelector('.muted'); if (placeholder) placeholder.remove();
+    row = {};
+    row.el = document.createElement('div');
+    row.el.className = 'cc-row' + (opts.cls ? ' ' + opts.cls : '');
+    row.name = document.createElement('div'); row.name.className = 'cc-name';
+    row.track = document.createElement('div'); row.track.className = 'cc-track';
+    row.fill = document.createElement('div'); row.fill.className = 'cc-fill';
+    row.val = document.createElement('div'); row.val.className = 'cc-val';
+    row.track.appendChild(row.fill);
+    row.el.append(row.name, row.track, row.val);
+    wrap.appendChild(row.el);
+    ccRows.set(key, row);
+  }
+  if (label) row.name.textContent = label;
+  return row;
+}
+
+const CC_NAMES = {1:'Mod Wheel', 7:'Volume', 10:'Pan', 11:'Expression', 64:'Sustain', 65:'Portamento', 71:'Resonance', 74:'Brightness', 120:'All Sound Off', 121:'Reset CC', 123:'All Notes Off'};
+let sustainRow = null;
+
+function setCC(cc, val, ch){
+  const row = ccRow('cc' + cc, CC_NAMES[cc] || ('CC ' + cc), { cls: cc === 64 ? 'sustain' : '' });
+  row.fill.style.width = (val / 127 * 100) + '%';
+  row.val.textContent = val;
+  if (cc === 64){
+    sustainRow = row;
+    const on = val >= 64;
+    row.el.classList.toggle('on', on);
+    if (sustainOn && !on){ sustainOn = false; releaseSustained(); }
+    sustainOn = on;
+  }
+}
+
+function setPressure(label, val){
+  const row = ccRow(label, label, {});
+  row.fill.style.width = (val / 127 * 100) + '%';
+  row.val.textContent = val;
+}
+
+function setPitchBend(v){
+  const row = ccRow('pb', 'Pitch Bend', {});
+  const pct = (v + 8192) / 16384 * 100;
+  row.fill.style.width = pct.toFixed(1) + '%';
+  row.val.textContent = (v > 0 ? '+' : '') + v;
+}
+
+function onMidiMessage(e){
+  const d = e.data;
+  if (!d || d.length < 2) return;
+  const status = d[0];
+  const type = status & 0xF0;
+  const ch = (status & 0x0F) + 1;
+  if (type === 0x90 && d[2] > 0){
+    userNoteOn(d[1], d[2]);
+    log(`Note On  ${noteName(d[1])} (${d[1]})  vel ${d[2]}  ch ${ch}`, 'on');
+  } else if (type === 0x80 || (type === 0x90 && d[2] === 0)){
+    userNoteOff(d[1]);
+    log(`Note Off ${noteName(d[1])} (${d[1]})  ch ${ch}`, 'off');
+  } else if (type === 0xB0){
+    const cc = d[1], val = d[2];
+    if (cc === 120 || cc === 123){ allNotesOff(); }
+    if (cc === 123){ for (const n of [...visualCount.keys()]) { visualCount.delete(n); const el = keyEls.get(n); if (el) el.classList.remove('active'); } refreshNow(); }
+    setCC(cc, val, ch);
+    log(`CC ${cc} = ${val}  ch ${ch}`, 'cc');
+  } else if (type === 0xE0){
+    const v = ((d[2] << 7) | d[1]) - 8192;
+    bend = (v / 8192) * 2;
+    updateBend();
+    setPitchBend(v);
+    log(`PitchBend ${v > 0 ? '+' : ''}${v}  ch ${ch}`, 'cc');
+  } else if (type === 0xD0){
+    setPressure('Aftertouch', d[1]);
+    log(`Aftertouch ${d[1]}  ch ${ch}`, 'cc');
+  } else if (type === 0xA0){
+    log(`PolyAT ${noteName(d[1])} ${d[2]}  ch ${ch}`, 'cc');
+  } else if (type === 0xC0){
+    log(`Program ${d[1]}  ch ${ch}`, 'cc');
+  }
+}
+
+/* --- журнал --- */
+function log(text, cls){
+  const box = $('log');
+  const row = document.createElement('div'); row.className = 'row';
+  const t = document.createElement('span'); t.className = 't';
+  const d = new Date();
+  t.textContent = d.toLocaleTimeString('ru-RU', { hour12:false }) + '.' + String(d.getMilliseconds()).padStart(3,'0');
+  const m = document.createElement('span'); m.className = 'm' + (cls ? ' ' + cls : ''); m.textContent = text;
+  row.append(t, m);
+  box.appendChild(row);
+  while (box.children.length > 80) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+/* --- мышь / тач --- */
+const pointerNotes = new Map();
+function bindPianoPointer(){
+  const piano = $('piano');
+  piano.addEventListener('pointerdown', e => {
+    const el = e.target.closest('.key'); if (!el) return;
+    e.preventDefault();
+    const note = +el.dataset.note;
+    pointerNotes.set(e.pointerId, note);
+    try { piano.setPointerCapture(e.pointerId); } catch(_){}
+    // velocity по вертикали: ниже — громче
+    const r = el.getBoundingClientRect();
+    const vel = clamp(Math.round(50 + 77 * ((e.clientY - r.top) / r.height)), 30, 127);
+    userNoteOn(note, vel);
+  });
+  const end = e => {
+    if (!pointerNotes.has(e.pointerId)) return;
+    const note = pointerNotes.get(e.pointerId);
+    pointerNotes.delete(e.pointerId);
+    userNoteOff(note);
+  };
+  piano.addEventListener('pointerup', end);
+  piano.addEventListener('pointercancel', end);
+  piano.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+/* --- клавиатура ПК --- */
+const KEYMAP = {
+  KeyA:0, KeyW:1, KeyS:2, KeyE:3, KeyD:4, KeyF:5, KeyT:6, KeyG:7, KeyY:8, KeyH:9, KeyU:10, KeyJ:11,
+  KeyK:12, KeyO:13, KeyL:14, KeyP:15, Semicolon:16, Quote:17
+};
+let kbdOctave = 0;
+const kbdDown = new Map();
+
+function bindComputerKeyboard(){
+  window.addEventListener('keydown', e => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (/INPUT|SELECT|TEXTAREA/.test(tag)) return;
+    if (e.code === 'KeyZ'){ kbdOctave = clamp(kbdOctave - 1, -2, 3); log('Октава клавиатуры: ' + kbdOctave); return; }
+    if (e.code === 'KeyX'){ kbdOctave = clamp(kbdOctave + 1, -2, 3); log('Октава клавиатуры: ' + kbdOctave); return; }
+    if (!(e.code in KEYMAP) || kbdDown.has(e.code)) return;
+    const note = 48 + kbdOctave * 12 + KEYMAP[e.code];
+    kbdDown.set(e.code, note);
+    userNoteOn(note, 98);
+  });
+  window.addEventListener('keyup', e => {
+    if (!kbdDown.has(e.code)) return;
+    const note = kbdDown.get(e.code);
+    kbdDown.delete(e.code);
+    userNoteOff(note);
+  });
+  window.addEventListener('blur', () => {
+    for (const note of kbdDown.values()) userNoteOff(note);
+    kbdDown.clear();
+  });
+}
+
+/* ============================================================
+   Запись / воспроизведение / экспорт MIDI
+   ============================================================ */
+function fmtDur(ms){
+  const s = Math.floor(ms / 1000), m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, '0')}`;
+}
+function updateTransport(){
+  $('recBtn').textContent = recording ? '● Идёт запись…' : '● Запись';
+  $('recBtn').classList.toggle('on', recording);
+  $('stopBtn').disabled = !(recording || playing || demoOn);
+  $('playBtn').disabled = playing || recording || recEvents.length === 0;
+  $('exportBtn').disabled = recording || recEvents.length === 0;
+  if (recording){
+    $('recInfo').textContent = 'записано событий: ' + recEvents.length;
+  } else if (recEvents.length){
+    const lastT = recEvents[recEvents.length - 1].t;
+    $('recInfo').textContent = `в записи: ${recEvents.length} событий · ${fmtDur(lastT)}`;
+  } else $('recInfo').textContent = '';
+}
+
+function startRecording(){
+  ensureAudio();
+  stopPlayback(); stopDemo();
+  recEvents = [];
+  recStart = performance.now();
+  recording = true;
+  updateTransport();
+  const tick = setInterval(() => { if (recording){ updateTransport(); } else clearInterval(tick); }, 250);
+  log('● Запись начата');
+}
+function stopRecording(){
+  if (!recording) return;
+  recording = false;
+  updateTransport();
+  log('■ Запись остановлена');
+}
+function stopPlayback(){
+  if (!playing) return;
+  playing = false;
+  for (const id of playTimers) clearTimeout(id);
+  playTimers = [];
+  releaseScheduled();
+  updateTransport();
+}
+function startPlayback(){
+  if (!recEvents.length || playing) return;
+  ensureAudio();
+  stopDemo(); stopRecording();
+  playing = true; updateTransport();
+  const base = performance.now();
+  for (const ev of recEvents){
+    const delay = Math.max(0, ev.t - (performance.now() - base));
+    const id = setTimeout(() => {
+      if (!playing) return;
+      if (ev.type === 'on'){ playbackNoteOn(ev.note, ev.vel); }
+      else { playbackNoteOff(ev.note); }
+    }, delay);
+    playTimers.push(id);
+  }
+  const endT = recEvents[recEvents.length - 1].t + 300;
+  playTimers.push(setTimeout(() => { if (playing){ playing = false; updateTransport(); } }, endT));
+}
+
+function varLen(v){
+  const bytes = [v & 0x7F];
+  v >>= 7;
+  while (v > 0){ bytes.unshift((v & 0x7F) | 0x80); v >>= 7; }
+  return bytes;
+}
+function exportMidi(){
+  if (!recEvents.length) return;
+  const PPQ = 480, TPS = 960; // 120 BPM, 500000 мкс/четверть
+  const evs = [...recEvents].sort((a,b) => a.t - b.t);
+  const bytes = [];
+  const push = (...b) => bytes.push(...b);
+  const pushStr = s => { for (const c of s) bytes.push(c.charCodeAt(0)); };
+  // MThd
+  pushStr('MThd'); push(0,0,0,6, 0,0, 0,1, 0x01,0xE0); // format 0, 1 track, 480 PPQ
+  const track = [];
+  const tpush = (...b) => track.push(...b);
+  let last = 0;
+  for (const ev of evs){
+    const tick = Math.max(0, Math.round(ev.t / 1000 * TPS));
+    let delta = tick - last; last = tick;
+    if (ev.type === 'on') tpush(...varLen(delta), 0x90, ev.note & 0x7F, ev.vel & 0x7F);
+    else tpush(...varLen(delta), 0x80, ev.note & 0x7F, 0);
+  }
+  tpush(...varLen(480), 0xFF, 0x2F, 0x00);
+  pushStr('MTrk'); push((track.length >>> 24) & 255, (track.length >>> 16) & 255, (track.length >>> 8) & 255, track.length & 255);
+  push(...track);
+  const blob = new Blob([new Uint8Array(bytes)], { type: 'audio/midi' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'piano-lab-take.mid';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  log('↓ Экспортирован MIDI-файл (' + evs.length + ' событий)');
+}
+
+/* ============================================================
+   Демо: короткая прогрессия (электро-пиано)
+   ============================================================ */
+let demoOn = false, demoTimers = [], demoPrevTimbre = null;
+function stopDemo(){
+  if (!demoOn) return;
+  demoOn = false;
+  for (const id of demoTimers) clearTimeout(id);
+  demoTimers = [];
+  releaseScheduled();
+  if (demoPrevTimbre){ $('timbre').value = demoPrevTimbre; currentTimbre = demoPrevTimbre; demoPrevTimbre = null; }
+  $('demoBtn').classList.remove('on');
+  $('demoBtn').textContent = '♪ Демо';
+  updateTransport();
+}
+function startDemo(){
+  ensureAudio();
+  stopPlayback(); stopRecording();
+  if (demoOn) stopDemo();
+  demoOn = true;
+  $('demoBtn').classList.add('on');
+  $('demoBtn').textContent = '■ Остановить демо';
+  updateTransport();
+  demoPrevTimbre = $('timbre').value;
+  $('timbre').value = 'ep'; currentTimbre = 'ep';
+  const bpm = 96, beat = 60 / bpm;
+  // аккорды: Am7, Fmaj7, Cmaj7, G6 (в районе C3..E4)
+  const chords = [
+    [45, 52, 57, 60, 64],
+    [41, 48, 53, 57, 60],
+    [48, 52, 55, 59, 64],
+    [43, 50, 55, 59, 62],
+  ];
+  const pattern = [0, 1, 2, 3, 4, 3, 2, 1]; // арпеджио по 8-м
+  const step = beat / 2;
+  let idx = 0;
+  const totalSteps = chords.length * 8;
+  for (let s = 0; s < totalSteps; s++){
+    const chord = chords[Math.floor(s / 8)];
+    const note = chord[pattern[s % 8]] + (s % 8 === 4 ? 0 : 0);
+    const when = s * step * 1000;
+    const dur = step * 900;
+    const vel = 86 + (s % 8 === 0 ? 18 : 0) - (s % 2) * 8;
+    demoTimers.push(setTimeout(() => {
+      if (!demoOn) return;
+      playbackNoteOn(note, vel);
+      // бас на сильную долю
+      if (s % 8 === 0) playbackNoteOn(chord[0] - 12, 92);
+      demoTimers.push(setTimeout(() => {
+        playbackNoteOff(note);
+        if (s % 8 === 0) playbackNoteOff(chord[0] - 12);
+      }, dur));
+    }, when));
+  }
+  demoTimers.push(setTimeout(() => {
+    if (demoOn) stopDemo();
+  }, totalSteps * step * 1000 + 500));
+}
+
+/* ============================================================
+   Инициализация / привязка UI
+   ============================================================ */
+buildPiano();
+buildPads();
+bindPianoPointer();
+bindComputerKeyboard();
+
+$('timbre').addEventListener('change', e => { currentTimbre = e.target.value; });
+$('volume').addEventListener('input', e => {
+  volume = e.target.value / 100;
+  if (master) master.gain.value = volGain(volume);
+});
+$('recBtn').addEventListener('click', () => { if (recording) stopRecording(); else startRecording(); });
+$('stopBtn').addEventListener('click', () => {
+  const wasRec = recording;
+  if (recording) stopRecording();
+  if (playing) stopPlayback();
+  if (demoOn) stopDemo();
+  if (wasRec) updateTransport();
+});
+$('playBtn').addEventListener('click', startPlayback);
+$('exportBtn').addEventListener('click', exportMidi);
+$('demoBtn').addEventListener('click', () => { if (demoOn) stopDemo(); else startDemo(); });
+$('clearLog').addEventListener('click', () => { $('log').innerHTML = ''; });
+
+midiInit();
+updateTransport();
+
+// экспортируем немного для отладки/тестов
+window.__pianoLab = {
+  noteOn: (n, v = 100) => userNoteOn(n, v),
+  noteOff: n => userNoteOff(n),
+  midi: (data) => onMidiMessage({ data }),
+  state: () => ({ hasMidi: !!midiAccess, input: activeInput && activeInput.name, ctx: ctx && ctx.state, voices: voices.size, recording, recEvents: recEvents.length }),
+};
+})();
+</script>
+</body>
+</html>
