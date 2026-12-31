@@ -25,7 +25,10 @@ HTTP_THREAD = None
 WS_LOOP = None
 WS_CLIENTS = set()
 MIDI_PORTS = []
+MIDI_INPUTS = []  # ВАЖНО: держим ссылки на открытые порты mido, иначе они собираются GC и закрываются
 MIDI_ERROR = ""
+MIDI_RX_COUNT = 0
+MIDI_LAST = []
 
 try:
     import mido
@@ -42,8 +45,9 @@ except Exception as exc:  # pragma: no cover
 _last_sent = {}
 
 
-def _on_midi(msg):
+def _on_midi(msg, port_name=""):
     """Колбэк mido (поток rtmidi): пересылаем канальные сообщения в WebSocket-клиенты."""
+    global MIDI_RX_COUNT, MIDI_LAST
     try:
         if WS_LOOP is None:
             return
@@ -59,6 +63,8 @@ def _on_midi(msg):
         if now - _last_sent.get(key, 0.0) < 0.004:  # дедуп эха между портами
             return
         _last_sent[key] = now
+        MIDI_RX_COUNT += 1
+        MIDI_LAST[:] = [port_name, raw]
         payload = json.dumps({"type": "midi", "data": raw})
         asyncio.run_coroutine_threadsafe(_broadcast_text(payload), WS_LOOP)
     except Exception:
@@ -87,10 +93,14 @@ def _open_midi_inputs():
     targets = matched if matched else names
     for name in targets:
         try:
-            mido.open_input(name, callback=_on_midi)
+            # ВАЖНО: сохраняем объект порта в MIDI_INPUTS — без ссылки mido-порт закрывается сборщиком мусора
+            port = mido.open_input(name, callback=lambda msg, _name=name: _on_midi(msg, _name))
+            MIDI_INPUTS.append(port)
             MIDI_PORTS.append(name)
         except Exception as exc:
             MIDI_ERROR = f"{name}: {exc}"
+    if MIDI_INPUTS:
+        MIDI_ERROR = ""
 
 
 async def _ws_handler(websocket):
@@ -132,7 +142,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
-        if self.path.split("?", 1)[0] == "/__selftest_midi":
+        path = self.path.split("?", 1)[0]
+        if path == "/__midi_debug":
+            body = json.dumps({
+                "ports": MIDI_PORTS,
+                "openPorts": len(MIDI_INPUTS),
+                "rxCount": MIDI_RX_COUNT,
+                "last": MIDI_LAST,
+                "error": MIDI_ERROR,
+            }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/__selftest_midi":
             if WS_LOOP is not None:
                 asyncio.run_coroutine_threadsafe(_selftest_sequence(), WS_LOOP)
             body = json.dumps({"ok": True, "ports": MIDI_PORTS}).encode("utf-8")
