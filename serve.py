@@ -79,6 +79,16 @@ async def _broadcast_text(payload):
             WS_CLIENTS.discard(ws)
 
 
+def _close_midi_inputs():
+    for port in MIDI_INPUTS:
+        try:
+            port.close()
+        except Exception:
+            pass
+    MIDI_INPUTS.clear()
+    MIDI_PORTS.clear()
+
+
 def _open_midi_inputs():
     global MIDI_PORTS, MIDI_ERROR
     if mido is None:
@@ -101,6 +111,42 @@ def _open_midi_inputs():
             MIDI_ERROR = f"{name}: {exc}"
     if MIDI_INPUTS:
         MIDI_ERROR = ""
+
+
+def _reopen_midi_inputs():
+    global MIDI_RX_COUNT, MIDI_LAST
+    try:
+        _close_midi_inputs()
+        _open_midi_inputs()
+        MIDI_RX_COUNT = 0
+        MIDI_LAST = []
+        if WS_LOOP is not None:
+            payload = json.dumps({
+                "type": "hello",
+                "ports": MIDI_PORTS,
+                "midiReady": bool(MIDI_PORTS),
+                "error": MIDI_ERROR,
+            })
+            asyncio.run_coroutine_threadsafe(_broadcast_text(payload), WS_LOOP)
+    except Exception:
+        pass
+
+
+def _midi_watchdog():
+    """Следит за горячим подключением клавиатуры: при смене списка портов переоткрывает их."""
+    last_names = None
+    while True:
+        time.sleep(2.0)
+        try:
+            names = tuple(mido.get_input_names()) if mido is not None else ()
+        except Exception:
+            continue
+        if last_names is None:
+            last_names = names
+            continue
+        if names != last_names:
+            last_names = names
+            _reopen_midi_inputs()
 
 
 async def _ws_handler(websocket):
@@ -199,6 +245,7 @@ async def _main_async():
 
 def main():
     threading.Thread(target=_serve_http, daemon=True).start()
+    threading.Thread(target=_midi_watchdog, daemon=True).start()
     asyncio.run(_main_async())
 
 
